@@ -1,0 +1,13 @@
+.git
+.gitignore
+**/.env
+**/.env.*
+**/vendor
+**/node_modules
+**/.next
+backend/storage/logs/*
+backend/storage/framework/cache/*
+backend/storage/framework/sessions/*
+backend/storage/framework/views/*
+backend/public/storage
+frontend
