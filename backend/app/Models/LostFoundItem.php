@@ -13,7 +13,7 @@ class LostFoundItem extends Model
 
     protected $fillable = [
         'reported_by', 'title', 'kind', 'category', 'description', 'location',
-        'occurred_at', 'status', 'tone', 'icon',
+        'occurred_at', 'status', 'tone', 'icon', 'image_path',
     ];
 
     protected function casts(): array

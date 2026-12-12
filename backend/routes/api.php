@@ -19,6 +19,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/saved-items', [LostFoundItemController::class, 'saved']);
     Route::post('/items/{item}/save', [LostFoundItemController::class, 'save']);
     Route::delete('/items/{item}/save', [LostFoundItemController::class, 'unsave']);
+    Route::patch('/items/{item}/status', [LostFoundItemController::class, 'updateStatus']);
 });
 
 // Item browsing is public.

@@ -5,12 +5,13 @@ namespace App\Http\Controllers;
 use App\Models\LostFoundItem;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class LostFoundItemController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = LostFoundItem::query()->where('status', 'open')->latest('occurred_at');
+        $query = LostFoundItem::query()->latest('occurred_at');
 
         if ($request->filled('category') && $request->string('category')->lower()->toString() !== 'all items') {
             $query->where('category', $request->string('category'));
@@ -37,11 +38,20 @@ class LostFoundItemController extends Controller
                 'location' => $item->location,
                 'date' => optional($item->occurred_at)->format('M d, Y'),
                 'age' => optional($item->occurred_at)->diffForHumans(),
-                'status' => $item->occurred_at?->isAfter(now()->subDay()) ? 'Recently found' : 'Found',
+                'kind' => $item->kind,
+                'status' => match ([$item->kind, $item->status]) {
+                    ['lost', 'open'] => 'Lost',
+                    ['lost', 'claimed'] => 'Founded',
+                    ['found', 'closed'] => 'Returned',
+                    ['found', 'open'] => $item->occurred_at?->isAfter(now()->subDay()) ? 'Recently found' : 'Found',
+                    default => ucfirst($item->status),
+                },
                 'description' => $item->description,
                 'tone' => $item->tone,
                 'icon' => $item->icon,
+                'image' => $item->image_path ? Storage::disk('public')->url($item->image_path) : null,
                 'saved' => in_array($item->id, $savedIds, true),
+                'can_update_status' => $user && $item->reported_by === $user->id && $item->status === 'open',
             ]),
             'meta' => ['current_page' => $items->currentPage(), 'last_page' => $items->lastPage(), 'total' => $items->total()],
         ]);
@@ -56,7 +66,12 @@ class LostFoundItemController extends Controller
             'description' => ['required', 'string', 'max:2000'],
             'location' => ['required', 'string', 'max:160'],
             'occurred_at' => ['nullable', 'date'],
+            'image' => ['nullable', 'image', 'max:5120'],
         ]);
+
+        if ($request->hasFile('image')) {
+            $data['image_path'] = $request->file('image')->store('items', 'public');
+        }
 
         $item = $request->user()->reportedItems()->create([
             ...$data,
@@ -156,6 +171,25 @@ class LostFoundItemController extends Controller
         $leftTokens = $this->tokens($this->normaliseText($left));
         $rightTokens = $this->tokens($this->normaliseText($right));
         return array_intersect($leftTokens, $rightTokens) !== [];
+    }
+
+    public function updateStatus(Request $request, LostFoundItem $item): JsonResponse
+    {
+        if ($item->reported_by !== $request->user()->id) {
+            return response()->json(["message" => "You are not authorized to update this item."], 403);
+        }
+
+        if ($item->status !== "open") {
+            return response()->json(["message" => "This item has already been updated."], 409);
+        }
+
+        $item->status = $item->kind === "lost" ? "claimed" : "closed";
+        $item->save();
+
+        return response()->json([
+            "id" => $item->id,
+            "status" => $item->kind === "lost" ? "Founded" : "Returned",
+        ]);
     }
 
     public function save(Request $request, LostFoundItem $item): JsonResponse

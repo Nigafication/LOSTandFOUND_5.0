@@ -25,7 +25,10 @@ type Item = {
   location: string;
   date: string;
   age: string;
-  status: "Found" | "Recently found";
+  kind?: "found" | "lost";
+  status: "Found" | "Recently found" | "Lost" | "Founded" | "Returned";
+  image?: string | null;
+  can_update_status?: boolean;
   description: string;
   tone: string;
   icon: string;
@@ -47,7 +50,7 @@ const fallbackItems: Item[] = [
   { id: 6, name: "Green knit scarf", category: "Clothing", location: "Bunche Hall · Room 315", date: "Sun, 3:51 PM", age: "3 days ago", status: "Found", description: "Forest green scarf with a soft ribbed texture and fringe ends.", tone: "green", icon: "≋" },
 ];
 
-const categories = ["All items", "Electronics", "Bags", "Cards & IDs", "Clothing", "Drinkware", "Jewelry"];
+const categories = ["All items", "Electronics", "Bags", "Cards & IDs", "Clothing", "Drinkware", "Jewelry", "Others"];
 
 function Mark() {
   return <span className="mark" aria-hidden="true"><span /></span>;
@@ -66,10 +69,15 @@ export default function Home() {
   const [submitted, setSubmitted] = useState(false);
   const [matchSuggestions, setMatchSuggestions] = useState<MatchSuggestion[]>([]);
   const [showLogin, setShowLogin] = useState(false);
+  const [showSignup, setShowSignup] = useState(false);
+  const [signupError, setSignupError] = useState("");
+  const [signingUp, setSigningUp] = useState(false);
   const [user, setUser] = useState<string | null>(null);
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
   const [loadingItems, setLoadingItems] = useState(true);
+  const [selectedItem, setSelectedItem] = useState<Item | null>(null);
 
   useEffect(() => {
     const loadSessionAndItems = async () => {
@@ -115,6 +123,31 @@ export default function Home() {
     await sanctumFetch(`/api/items/${id}/save`, { method: isSaved ? "DELETE" : "POST" });
   };
 
+  const updateItemStatus = async (item: Item, checkbox: HTMLInputElement) => {
+    const newStatus = item.kind === "lost" ? "Founded" : "Returned";
+
+    if (!window.confirm(`Are you sure you want to mark this item as ${newStatus}?`)) {
+      checkbox.checked = false;
+      return;
+    }
+
+    try {
+      const response = await sanctumFetch(`/api/items/${item.id}/status`, {
+        method: "PATCH",
+      });
+      if (!response.ok) throw new Error("Status update failed.");
+
+      const result = await response.json();
+      setItems((current) => current.map((entry) =>
+        entry.id === item.id
+          ? { ...entry, status: result.status, can_update_status: false }
+          : entry
+      ));
+    } catch {
+      checkbox.checked = false;
+      window.alert("Unable to update this item. Please try again.");
+    }
+  };
   const handleReport = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -138,7 +171,12 @@ export default function Home() {
         location: payload.item.location,
         date: payload.item.created_at ? new Date(payload.item.created_at).toLocaleDateString() : "Just now",
         age: "Just now",
-        status: "Recently found",
+        kind: kind as "found" | "lost",
+        status: kind === "lost" ? "Lost" : "Recently found",
+        image: payload.item.image_path
+          ? `${API_URL}/storage/${payload.item.image_path}`
+          : null,
+        can_update_status: true,
         description: payload.item.description,
         tone: payload.item.tone ?? "blue",
         icon: payload.item.icon ?? "◌",
@@ -189,13 +227,80 @@ export default function Home() {
     }
   };
 
+
+  const handleSignup = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSigningUp(true);
+    setSignupError("");
+
+    const form = new FormData(event.currentTarget);
+    const name = String(form.get("name") ?? "");
+    const email = String(form.get("email") ?? "");
+    const password = String(form.get("password") ?? "");
+    const passwordConfirmation = String(form.get("password_confirmation") ?? "");
+
+    if (password !== passwordConfirmation) {
+      setSignupError("Passwords do not match.");
+      setSigningUp(false);
+      return;
+    }
+
+    try {
+      await fetch(`${API_URL}/sanctum/csrf-cookie`, { credentials: "include" });
+      const response = await sanctumFetch("/api/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          email,
+          password,
+          password_confirmation: passwordConfirmation,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        const errors = data.errors ? Object.values(data.errors).flat().join(" ") : "";
+        throw new Error(errors || data.message || "Registration failed.");
+      }
+
+      setUser(data.user?.name ?? name);
+      setShowSignup(false);
+    } catch (error) {
+      setSignupError(error instanceof Error ? error.message : "We couldn't create your account. Please try again.");
+    } finally {
+      setSigningUp(false);
+    }
+  };
+
+
+  const handleLogout = async () => {
+    setLogoutError("");
+    try {
+      const response = await sanctumFetch("/api/logout", {
+        method: "POST",
+      });
+
+      if (!response.ok) {
+        throw new Error("Logout request failed.");
+      }
+
+      setUser(null);
+      setShowLogin(false);
+      setShowSignup(false);
+    } catch {
+      setLogoutError("We couldn't sign you out. Please try again.");
+    }
+  };
+
   return (
     <main>
       <div className="notice"><span>Campus-wide service</span><span>Lost something? Start here. <a href="#browse">Browse found items <Arrow /></a></span></div>
       <header className="site-header">
         <a className="brand" href="#top" aria-label="Campus Lost and Found home"><Mark /><span>campus<br /><strong>lost & found</strong></span></a>
         <nav className="desktop-nav" aria-label="Main navigation"><a href="#browse">Browse items</a><a href="#how-it-works">How it works</a><a href="#faq">FAQ</a></nav>
-        <div className="header-actions"><button className="saved-link" onClick={() => setQuery("saved")}><span className="saved-dot">{saved.length}</span> Saved items</button>{user ? <span className="user-pill">Hi, {user}</span> : <button className="sign-in-link" onClick={() => setShowLogin(true)}>Sign in</button>}<button className="button button-dark button-small" onClick={openReport}>Report an item <Arrow /></button></div>
+        <div className="header-actions"><button className="saved-link" onClick={() => setQuery("saved")}><span className="saved-dot">{saved.length}</span> Saved items</button>{user ? <><span className="user-pill">Hi, {user}</span><button className="sign-in-link" onClick={handleLogout}>Log out</button>{logoutError && <span className="form-error">{logoutError}</span>}</> : <><button className="sign-in-link" onClick={() => setShowLogin(true)}>Sign in</button><button className="sign-in-link" onClick={() => setShowSignup(true)}>Sign up</button></>}<button className="button button-dark button-small" onClick={openReport}>Report an item <Arrow /></button></div>
       </header>
 
       <section className="hero" id="top">
@@ -208,7 +313,7 @@ export default function Home() {
       <section className="browse-section" id="browse"><div className="section-heading"><div><p className="eyebrow"><span className="eyebrow-line" /> LIVE BOARD</p><h2>Recently found</h2></div><p className="section-intro">Search the board before you retrace your steps. New finds are added every day.</p></div>
         <div className="search-row"><label className="search-box"><span>⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by item, place, or keyword" aria-label="Search found items" />{query && <button onClick={() => setQuery("")} aria-label="Clear search">×</button>}</label><div className="results-count"><strong>{filteredItems.length.toString().padStart(2, "0")}</strong> items on the board</div></div>
         <div className="filter-row" role="tablist" aria-label="Filter by category">{categories.map((itemCategory) => <button key={itemCategory} className={category === itemCategory ? "filter active" : "filter"} onClick={() => setCategory(itemCategory)}>{itemCategory}</button>)}</div>
-        {loadingItems ? <div className="empty-state"><span>⌁</span><h3>Loading the live board…</h3><p>Checking the campus database for recent reports.</p></div> : filteredItems.length > 0 ? <div className="item-grid">{filteredItems.map((item) => <article className="item-card" key={item.id}><div className={`item-visual ${item.tone}`}><span>{item.icon}</span><button className={saved.includes(item.id) ? "save-button saved" : "save-button"} onClick={() => toggleSaved(item.id)} aria-label={saved.includes(item.id) ? `Remove ${item.name} from saved items` : `Save ${item.name}`} aria-pressed={saved.includes(item.id)}>{saved.includes(item.id) ? "♥" : "♡"}</button><span className="visual-label">{item.category}</span></div><div className="item-content"><div className="item-topline"><span className="status"><i /> {item.status}</span><span>{item.age}</span></div><h3>{item.name}</h3><p>{item.description}</p><div className="item-meta"><span>⌖ {item.location}</span><span>{item.date}</span></div></div></article>)}</div> : <div className="empty-state"><span>⌕</span><h3>No items match that search.</h3><p>Try a different keyword or clear the category filter.</p><button className="text-button" onClick={() => { setQuery(""); setCategory("All items"); }}>Clear all filters <Arrow /></button></div>}
+        {loadingItems ? <div className="empty-state"><span>⌁</span><h3>Loading the live board…</h3><p>Checking the campus database for recent reports.</p></div> : filteredItems.length > 0 ? <div className="item-grid">{filteredItems.map((item) => <article className="item-card clickable-item" key={item.id} onClick={() => setSelectedItem(item)} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); setSelectedItem(item); } }} role="button" tabIndex={0} aria-label={`View details for ${item.name}`}><div className={`item-visual ${item.tone}`}>{item.image ? <img className="item-photo" src={item.image} alt={item.name} /> : <span>{item.icon}</span>}<button className={saved.includes(item.id) ? "save-button saved" : "save-button"} onClick={(event) => { event.stopPropagation(); void toggleSaved(item.id); }} aria-label={saved.includes(item.id) ? `Remove ${item.name} from saved items` : `Save ${item.name}`} aria-pressed={saved.includes(item.id)}>{saved.includes(item.id) ? "♥" : "♡"}</button><span className="visual-label">{item.category}</span></div><div className="item-content"><div className="item-topline"><span className="status"><i /> {item.status}</span><span>{item.age}</span></div><h3>{item.name}</h3><p>{item.description}</p><div className="item-meta"><span>⌖ {item.location}</span><span>{item.date}</span></div>{item.can_update_status && <label className="status-check" onClick={(event) => event.stopPropagation()}><input type="checkbox" onChange={(event) => { if (event.currentTarget.checked) void updateItemStatus(item, event.currentTarget); }} /> Mark as {item.kind === "lost" ? "Founded" : "Returned"}</label>}</div></article>)}</div> : <div className="empty-state"><span>⌕</span><h3>No items match that search.</h3><p>Try a different keyword or clear the category filter.</p><button className="text-button" onClick={() => { setQuery(""); setCategory("All items"); }}>Clear all filters <Arrow /></button></div>}
         <div className="board-footer"><span>Showing {filteredItems.length} of {items.length} found items</span><button className="text-button">View all items <Arrow /></button></div>
       </section>
 
@@ -218,9 +323,13 @@ export default function Home() {
 
       <footer><a className="brand footer-brand" href="#top"><Mark /><span>campus<br /><strong>lost & found</strong></span></a><p>Made for the things that matter.<br />© 2024 Campus Lost & Found</p><div className="footer-links"><a href="#how-it-works">How it works</a><a href="#faq">Privacy & safety</a><a href="mailto:lostandfound@example.edu">Contact</a></div></footer>
 
-      {showLogin && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowLogin(false)}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="login-title"><button className="modal-close" onClick={() => setShowLogin(false)} aria-label="Close login form">×</button><p className="eyebrow">WELCOME BACK</p><h2 id="login-title">Sign in</h2><p className="modal-lede">Sign in to save items, report finds, and keep track of your requests.</p><form onSubmit={handleLogin}><label>Email address<input name="email" type="email" required placeholder="you@campus.edu" /></label><label>Password<input name="password" type="password" required placeholder="Enter your password" /></label>{loginError && <p className="form-error">{loginError}</p>}<button className="button button-primary form-submit" type="submit" disabled={loggingIn}>{loggingIn ? "Signing in…" : <>Sign in <Arrow /></>}</button></form><p className="modal-footnote">New here? Registration is available through the campus account portal.</p></div></div>}
+      {selectedItem && <div className="modal-backdrop item-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedItem(null); }}><div className="modal item-detail-modal" role="dialog" aria-modal="true" aria-labelledby="item-detail-title"><button className="modal-close" onClick={() => setSelectedItem(null)} aria-label="Close item details">×</button><p className="eyebrow">ITEM DETAILS</p><div className={`item-detail-visual ${selectedItem.tone}`}>{selectedItem.image ? <img src={selectedItem.image} alt={selectedItem.name} /> : <span>{selectedItem.icon}</span>}</div><div className="item-detail-info"><div className="item-detail-tags"><span>{selectedItem.category}</span><span>{selectedItem.status}</span></div><h2 id="item-detail-title">{selectedItem.name}</h2><p className="item-detail-description">{selectedItem.description}</p><div className="item-detail-meta"><div><small>LOCATION</small><strong>⌖ {selectedItem.location}</strong></div><div><small>DATE REPORTED</small><strong>{selectedItem.date}</strong></div><div><small>LISTED</small><strong>{selectedItem.age}</strong></div></div><button className="button button-primary item-detail-close" onClick={() => setSelectedItem(null)}>Close details</button></div></div></div>}
 
-      {showReport && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowReport(false)}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="report-title"><button className="modal-close" onClick={() => setShowReport(false)} aria-label="Close report form">×</button>{submitted ? <div className="success-state"><div className="success-mark">✓</div><p className="eyebrow">THANK YOU</p><h2>Your report is in.</h2><p>We&apos;ll review the details and add your item to the board when it&apos;s ready.</p>{matchSuggestions.length > 0 && <div className="match-panel"><p className="eyebrow">SMART MATCH SUGGESTIONS</p><p className="match-intro">These found items share details with your lost-item report. Please verify ownership with campus staff.</p>{matchSuggestions.map((match) => <article className="match-card" key={match.item.id}><div className={`match-icon ${match.item.tone}`}>{match.item.icon}</div><div><strong>{match.item.name}</strong><span>{match.score}% match · {match.item.location}</span><small>{match.reasons.join(" · ")}</small></div></article>)}</div>}{matchSuggestions.length === 0 && <p className="match-empty">No close matches yet. We&apos;ll keep the report on the board for future review.</p>}<button className="button button-primary" onClick={() => { setSubmitted(false); setShowReport(false); setMatchSuggestions([]); }}>Back to the board <Arrow /></button></div> : <><p className="eyebrow">HELP IT FIND A HOME</p><h2 id="report-title">Report an item</h2><p className="modal-lede">Found something around campus? Give us the details and we&apos;ll take it from there.</p><form onSubmit={handleReport}><label>What did you find?<input name="title" required placeholder="Item name" /></label><label>Item type<select name="kind" required defaultValue="found"><option value="found">I found something</option><option value="lost">I lost something</option></select></label><label>Category<select name="category" required defaultValue=""><option value="" disabled>Select a category</option>{categories.slice(1).map((itemCategory) => <option key={itemCategory}>{itemCategory}</option>)}</select></label><label>Tell us about it<textarea name="description" required placeholder="Color, brand, distinctive details…" rows={4} /></label><label>Where did you find it?<input name="location" required placeholder="Building, room, or landmark" /></label><button className="button button-primary form-submit" type="submit">Submit report <Arrow /></button></form></>}</div></div>}
+      {showLogin && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowLogin(false)}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="login-title"><button className="modal-close" onClick={() => setShowLogin(false)} aria-label="Close login form">×</button><p className="eyebrow">WELCOME BACK</p><h2 id="login-title">Sign in</h2><p className="modal-lede">Sign in to save items, report finds, and keep track of your requests.</p><form onSubmit={handleLogin}><label>Email address<input name="email" type="email" required placeholder="you@campus.edu" /></label><label>Password<input name="password" type="password" required placeholder="Enter your password" /></label>{loginError && <p className="form-error">{loginError}</p>}<button className="button button-primary form-submit" type="submit" disabled={loggingIn}>{loggingIn ? "Signing in…" : <>Sign in <Arrow /></>}</button></form><p className="modal-footnote">New here? <button type="button" className="sign-in-link" onClick={() => { setShowLogin(false); setShowSignup(true); }}>Create an account</button></p></div></div>}
+
+      {showSignup && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowSignup(false)}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="signup-title"><button className="modal-close" onClick={() => setShowSignup(false)} aria-label="Close registration form">×</button><p className="eyebrow">CREATE YOUR ACCOUNT</p><h2 id="signup-title">Join the community</h2><p className="modal-lede">Create an account to report items, save listings, and help reunite belongings with their owners.</p><form onSubmit={handleSignup}><label>Full name<input name="name" type="text" required maxLength={120} placeholder="Your full name" /></label><label>Email address<input name="email" type="email" required placeholder="you@campus.edu" /></label><label>Password<input name="password" type="password" required minLength={8} placeholder="At least 8 characters" /></label><label>Confirm password<input name="password_confirmation" type="password" required minLength={8} placeholder="Enter your password again" /></label>{signupError && <p className="form-error">{signupError}</p>}<button className="button button-primary form-submit" type="submit" disabled={signingUp}>{signingUp ? "Creating account…" : <>Create account <Arrow /></>}</button></form><p className="modal-footnote">Already have an account? <button type="button" className="sign-in-link" onClick={() => { setShowSignup(false); setShowLogin(true); }}>Sign in</button></p></div></div>}
+
+      {showReport && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowReport(false)}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="report-title"><button className="modal-close" onClick={() => setShowReport(false)} aria-label="Close report form">×</button>{submitted ? <div className="success-state"><div className="success-mark">✓</div><p className="eyebrow">THANK YOU</p><h2>Your report is in.</h2><p>We&apos;ll review the details and add your item to the board when it&apos;s ready.</p>{matchSuggestions.length > 0 && <div className="match-panel"><p className="eyebrow">SMART MATCH SUGGESTIONS</p><p className="match-intro">These found items share details with your lost-item report. Please verify ownership with campus staff.</p>{matchSuggestions.map((match) => <article className="match-card" key={match.item.id}><div className={`match-icon ${match.item.tone}`}>{match.item.icon}</div><div><strong>{match.item.name}</strong><span>{match.score}% match · {match.item.location}</span><small>{match.reasons.join(" · ")}</small></div></article>)}</div>}{matchSuggestions.length === 0 && <p className="match-empty">No close matches yet. We&apos;ll keep the report on the board for future review.</p>}<button className="button button-primary" onClick={() => { setSubmitted(false); setShowReport(false); setMatchSuggestions([]); }}>Back to the board <Arrow /></button></div> : <><p className="eyebrow">HELP IT FIND A HOME</p><h2 id="report-title">Report an item</h2><p className="modal-lede">Found something around campus? Give us the details and we&apos;ll take it from there.</p><form onSubmit={handleReport}><label>What did you find?<input name="title" required placeholder="Item name" /></label><label>Item type<select name="kind" required defaultValue="found"><option value="found">I found something</option><option value="lost">I lost something</option></select></label><label>Category<select name="category" required defaultValue=""><option value="" disabled>Select a category</option>{categories.slice(1).map((itemCategory) => <option key={itemCategory}>{itemCategory}</option>)}</select></label><label>Tell us about it<textarea name="description" required placeholder="Color, brand, distinctive details…" rows={4} /></label><label>Where did you find it?<input name="location" required placeholder="Building, room, or landmark" /></label><label>Upload a photo (optional)<input name="image" type="file" accept="image/*" capture="environment" /></label><button className="button button-primary form-submit" type="submit">Submit report <Arrow /></button></form></>}</div></div>}
     </main>
   );
 }
