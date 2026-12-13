@@ -4,18 +4,15 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
-function xsrfToken() {
-  const cookie = document.cookie.split("; ").find((part) => part.startsWith("XSRF-TOKEN="));
-  return cookie ? decodeURIComponent(cookie.substring("XSRF-TOKEN=".length)) : "";
-}
-
 async function sanctumFetch(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
   headers.set("Accept", "application/json");
   headers.set("X-Requested-With", "XMLHttpRequest");
-  const token = xsrfToken();
-  if (token) headers.set("X-XSRF-TOKEN", token);
-  return fetch(`${API_URL}${path}`, { ...init, headers, credentials: "include" });
+
+  const token = localStorage.getItem("lostandfound_token");
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+
+  return fetch(`${API_URL}${path}`, { ...init, headers });
 }
 
 type Item = {
@@ -83,7 +80,7 @@ export default function Home() {
     const loadSessionAndItems = async () => {
       try {
         const [itemsResponse, userResponse] = await Promise.all([
-          fetch(`${API_URL}/api/items`, { credentials: "include" }),
+          fetch(`${API_URL}/api/items`),
           sanctumFetch("/api/user"),
         ]);
         if (itemsResponse.ok) {
@@ -210,7 +207,6 @@ export default function Home() {
     const email = String(form.get("email") ?? "");
     const password = String(form.get("password") ?? "");
     try {
-      await fetch(`${API_URL}/sanctum/csrf-cookie`, { credentials: "include" });
       const response = await sanctumFetch("/api/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -218,6 +214,8 @@ export default function Home() {
       });
       if (!response.ok) throw new Error("Those credentials do not match our records.");
       const data = await response.json();
+      if (!data.token) throw new Error("Authentication token missing.");
+      localStorage.setItem("lostandfound_token", data.token);
       setUser(data.user?.name ?? email.split("@")[0]);
       setShowLogin(false);
     } catch {
@@ -246,7 +244,6 @@ export default function Home() {
     }
 
     try {
-      await fetch(`${API_URL}/sanctum/csrf-cookie`, { credentials: "include" });
       const response = await sanctumFetch("/api/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -265,6 +262,8 @@ export default function Home() {
         throw new Error(errors || data.message || "Registration failed.");
       }
 
+      if (!data.token) throw new Error("Authentication token missing.");
+      localStorage.setItem("lostandfound_token", data.token);
       setUser(data.user?.name ?? name);
       setShowSignup(false);
     } catch (error) {
@@ -286,6 +285,7 @@ export default function Home() {
         throw new Error("Logout request failed.");
       }
 
+      localStorage.removeItem("lostandfound_token");
       setUser(null);
       setShowLogin(false);
       setShowSignup(false);

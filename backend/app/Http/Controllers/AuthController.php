@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -19,10 +18,12 @@ class AuthController extends Controller
         ]);
 
         $user = User::create($data);
-        Auth::login($user);
-        $request->session()->regenerate();
+        $token = $user->createToken('lostandfound-web')->plainTextToken;
 
-        return response()->json(['user' => $user], 201);
+        return response()->json([
+            'user' => $user,
+            'token' => $token,
+        ], 201);
     }
 
     public function login(Request $request): JsonResponse
@@ -30,16 +31,22 @@ class AuthController extends Controller
         $credentials = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
-            'remember' => ['sometimes', 'boolean'],
         ]);
 
-        if (! Auth::attempt(['email' => $credentials['email'], 'password' => $credentials['password']], $credentials['remember'] ?? false)) {
-            throw ValidationException::withMessages(['email' => ['Those credentials do not match our records.']]);
+        $user = User::where('email', $credentials['email'])->first();
+
+        if (! $user || ! \Illuminate\Support\Facades\Hash::check($credentials['password'], $user->password)) {
+            throw ValidationException::withMessages([
+                'email' => ['Those credentials do not match our records.'],
+            ]);
         }
 
-        $request->session()->regenerate();
+        $token = $user->createToken('lostandfound-web')->plainTextToken;
 
-        return response()->json(['user' => $request->user()]);
+        return response()->json([
+            'user' => $user,
+            'token' => $token,
+        ]);
     }
 
     public function profile(Request $request): JsonResponse
@@ -54,10 +61,10 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        Auth::guard('web')->logout();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        $request->user()->currentAccessToken()?->delete();
 
-        return response()->json(['message' => 'Signed out successfully.']);
+        return response()->json([
+            'message' => 'Signed out successfully.',
+        ]);
     }
 }
