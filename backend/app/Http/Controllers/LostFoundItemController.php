@@ -49,7 +49,7 @@ class LostFoundItemController extends Controller
                 'description' => $item->description,
                 'tone' => $item->tone,
                 'icon' => $item->icon,
-                'image' => $item->image_path ? Storage::disk('public')->url($item->image_path) : null,
+                'image' => $item->image_path ? Storage::disk(config('filesystems.default'))->url($item->image_path) : null,
                 'saved' => in_array($item->id, $savedIds, true),
                 'can_update_status' => $user && $item->reported_by === $user->id && $item->status === 'open',
             ]),
@@ -69,8 +69,10 @@ class LostFoundItemController extends Controller
             'image' => ['nullable', 'image', 'max:5120'],
         ]);
 
+        $disk = config('filesystems.default');
+
         if ($request->hasFile('image')) {
-            $data['image_path'] = $request->file('image')->store('items', 'public');
+            $data['image_path'] = $request->file('image')->store('items', $disk);
         }
 
         $item = $request->user()->reportedItems()->create([
@@ -79,7 +81,12 @@ class LostFoundItemController extends Controller
             'icon' => '◌',
         ]);
 
-        return response()->json(['item' => $item], 201);
+        return response()->json([
+            'item' => [
+                ...$item->toArray(),
+                'image' => $item->image_path ? Storage::disk($disk)->url($item->image_path) : null,
+            ],
+        ], 201);
     }
 
     public function matches(Request $request): JsonResponse

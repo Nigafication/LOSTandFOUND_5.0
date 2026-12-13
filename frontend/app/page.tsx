@@ -170,9 +170,7 @@ export default function Home() {
         age: "Just now",
         kind: kind as "found" | "lost",
         status: kind === "lost" ? "Lost" : "Recently found",
-        image: payload.item.image_path
-          ? `${API_URL}/storage/${payload.item.image_path}`
-          : null,
+        image: payload.item.image ?? null,
         can_update_status: true,
         description: payload.item.description,
         tone: payload.item.tone ?? "blue",
