@@ -1511,3 +1511,112 @@ textarea:focus-visible {
     font-size: 28px;
   }
 }
+
+
+/* Item photo zoom viewer */
+.zoom-image-trigger {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: zoom-in;
+  overflow: hidden;
+}
+
+.zoom-image-trigger img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.zoom-image-trigger > span {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 7px 12px;
+  border-radius: 20px;
+  background: rgba(15, 43, 72, .8);
+  color: white;
+  font-size: 11px;
+}
+
+.photo-zoom-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 65px 20px 30px;
+  background: rgba(5, 17, 32, .94);
+}
+
+.photo-zoom-stage {
+  width: min(100%, 1100px);
+  height: min(72vh, 750px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: auto;
+}
+
+.photo-zoom-stage img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  transition: transform .2s ease;
+}
+
+.photo-zoom-close {
+  position: absolute;
+  top: 20px;
+  right: 25px;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: white;
+  color: #174b7c;
+  font-size: 30px;
+  cursor: pointer;
+}
+
+.photo-zoom-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 12px 18px;
+  border-radius: 30px;
+  background: white;
+  color: #174b7c;
+}
+
+.photo-zoom-controls button {
+  min-width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 20px;
+  background: #e8f2fc;
+  color: #145da5;
+  font-size: 20px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.photo-zoom-controls button:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+
+.photo-zoom-controls span {
+  min-width: 55px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 13px;
+}
