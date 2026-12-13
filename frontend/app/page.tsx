@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -64,6 +64,10 @@ export default function Home() {
   const [saved, setSaved] = useState<number[]>([]);
   const [showReport, setShowReport] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const [reportError, setReportError] = useState("");
+  const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
   const [matchSuggestions, setMatchSuggestions] = useState<MatchSuggestion[]>([]);
   const [showLogin, setShowLogin] = useState(false);
   const [showSignup, setShowSignup] = useState(false);
@@ -147,7 +151,10 @@ export default function Home() {
   };
   const handleReport = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
+    if (reporting) return;
+
+    const form = event.currentTarget;
+    const data = new FormData(form);
     const kind = String(data.get("kind") ?? "found");
     const matchPayload = {
       title: String(data.get("title") ?? ""),
@@ -155,12 +162,25 @@ export default function Home() {
       description: String(data.get("description") ?? ""),
       location: String(data.get("location") ?? ""),
     };
-    const response = await sanctumFetch("/api/items", {
-      method: "POST",
-      body: data,
-    });
-    if (response.ok) {
-      const payload = await response.json();
+
+    setReporting(true);
+    setReportError("");
+
+    try {
+      const response = await sanctumFetch("/api/items", {
+        method: "POST",
+        body: data,
+      });
+
+      const payload = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        const validationErrors = payload.errors
+          ? Object.values(payload.errors).flat().join(" ")
+          : "";
+        throw new Error(validationErrors || payload.message || "Unable to submit your report. Please try again.");
+      }
+
       setItems((current) => [{
         id: payload.item.id,
         name: payload.item.title,
@@ -176,22 +196,34 @@ export default function Home() {
         tone: payload.item.tone ?? "blue",
         icon: payload.item.icon ?? "◌",
       }, ...current]);
+
+      setMatchSuggestions([]);
+      setSubmitted(true);
+      setSelectedPhoto(null);
+
+      if (photoInputRef.current) {
+        photoInputRef.current.value = "";
+      }
+
       if (kind === "lost") {
-        const matchesResponse = await sanctumFetch("/api/items/matches", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(matchPayload),
-        });
-        if (matchesResponse.ok) {
-          const matchesPayload = await matchesResponse.json();
-          setMatchSuggestions(Array.isArray(matchesPayload.data) ? matchesPayload.data : []);
-        } else {
+        try {
+          const matchesResponse = await sanctumFetch("/api/items/matches", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(matchPayload),
+          });
+          if (matchesResponse.ok) {
+            const matchesPayload = await matchesResponse.json();
+            setMatchSuggestions(Array.isArray(matchesPayload.data) ? matchesPayload.data : []);
+          }
+        } catch {
           setMatchSuggestions([]);
         }
-      } else {
-        setMatchSuggestions([]);
       }
-      setSubmitted(true);
+    } catch (error) {
+      setReportError(error instanceof Error ? error.message : "Something went wrong. Please try again.");
+    } finally {
+      setReporting(false);
     }
   };
 
@@ -327,7 +359,7 @@ export default function Home() {
 
       {showSignup && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowSignup(false)}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="signup-title"><button className="modal-close" onClick={() => setShowSignup(false)} aria-label="Close registration form">×</button><p className="eyebrow">CREATE YOUR ACCOUNT</p><h2 id="signup-title">Join the community</h2><p className="modal-lede">Create an account to report items, save listings, and help reunite belongings with their owners.</p><form onSubmit={handleSignup}><label>Full name<input name="name" type="text" required maxLength={120} placeholder="Your full name" /></label><label>Email address<input name="email" type="email" required placeholder="you@campus.edu" /></label><label>Password<input name="password" type="password" required minLength={8} placeholder="At least 8 characters" /></label><label>Confirm password<input name="password_confirmation" type="password" required minLength={8} placeholder="Enter your password again" /></label>{signupError && <p className="form-error">{signupError}</p>}<button className="button button-primary form-submit" type="submit" disabled={signingUp}>{signingUp ? "Creating account…" : <>Create account <Arrow /></>}</button></form><p className="modal-footnote">Already have an account? <button type="button" className="sign-in-link" onClick={() => { setShowSignup(false); setShowLogin(true); }}>Sign in</button></p></div></div>}
 
-      {showReport && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowReport(false)}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="report-title"><button className="modal-close" onClick={() => setShowReport(false)} aria-label="Close report form">×</button>{submitted ? <div className="success-state"><div className="success-mark">✓</div><p className="eyebrow">THANK YOU</p><h2>Your report is in.</h2><p>We&apos;ll review the details and add your item to the board when it&apos;s ready.</p>{matchSuggestions.length > 0 && <div className="match-panel"><p className="eyebrow">SMART MATCH SUGGESTIONS</p><p className="match-intro">These found items share details with your lost-item report. Please verify ownership with campus staff.</p>{matchSuggestions.map((match) => <article className="match-card" key={match.item.id}><div className={`match-icon ${match.item.tone}`}>{match.item.icon}</div><div><strong>{match.item.name}</strong><span>{match.score}% match · {match.item.location}</span><small>{match.reasons.join(" · ")}</small></div></article>)}</div>}{matchSuggestions.length === 0 && <p className="match-empty">No close matches yet. We&apos;ll keep the report on the board for future review.</p>}<button className="button button-primary" onClick={() => { setSubmitted(false); setShowReport(false); setMatchSuggestions([]); }}>Back to the board <Arrow /></button></div> : <><p className="eyebrow">HELP IT FIND A HOME</p><h2 id="report-title">Report an item</h2><p className="modal-lede">Found something around campus? Give us the details and we&apos;ll take it from there.</p><form onSubmit={handleReport}><label>What did you find?<input name="title" required placeholder="Item name" /></label><label>Item type<select name="kind" required defaultValue="found"><option value="found">I found something</option><option value="lost">I lost something</option></select></label><label>Category<select name="category" required defaultValue=""><option value="" disabled>Select a category</option>{categories.slice(1).map((itemCategory) => <option key={itemCategory}>{itemCategory}</option>)}</select></label><label>Tell us about it<textarea name="description" required placeholder="Color, brand, distinctive details…" rows={4} /></label><label>Where did you find it?<input name="location" required placeholder="Building, room, or landmark" /></label><label>Upload a photo (optional)<input name="image" type="file" accept="image/*" capture="environment" /></label><button className="button button-primary form-submit" type="submit">Submit report <Arrow /></button></form></>}</div></div>}
+      {showReport && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowReport(false)}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="report-title"><button className="modal-close" onClick={() => setShowReport(false)} aria-label="Close report form">×</button>{submitted ? <div className="success-state"><div className="success-mark">✓</div><p className="eyebrow">THANK YOU</p><h2>Your report is in.</h2><p>We&apos;ll review the details and add your item to the board when it&apos;s ready.</p>{matchSuggestions.length > 0 && <div className="match-panel"><p className="eyebrow">SMART MATCH SUGGESTIONS</p><p className="match-intro">These found items share details with your lost-item report. Please verify ownership with campus staff.</p>{matchSuggestions.map((match) => <article className="match-card" key={match.item.id}><div className={`match-icon ${match.item.tone}`}>{match.item.icon}</div><div><strong>{match.item.name}</strong><span>{match.score}% match · {match.item.location}</span><small>{match.reasons.join(" · ")}</small></div></article>)}</div>}{matchSuggestions.length === 0 && <p className="match-empty">No close matches yet. We&apos;ll keep the report on the board for future review.</p>}<button className="button button-primary" onClick={() => { setSubmitted(false); setShowReport(false); setMatchSuggestions([]); }}>Back to the board <Arrow /></button></div> : <><p className="eyebrow">HELP IT FIND A HOME</p><h2 id="report-title">Report an item</h2><p className="modal-lede">Found something around campus? Give us the details and we&apos;ll take it from there.</p><form onSubmit={handleReport}><label>What did you find?<input name="title" required placeholder="Item name" /></label><label>Item type<select name="kind" required defaultValue="found"><option value="found">I found something</option><option value="lost">I lost something</option></select></label><label>Category<select name="category" required defaultValue=""><option value="" disabled>Select a category</option>{categories.slice(1).map((itemCategory) => <option key={itemCategory}>{itemCategory}</option>)}</select></label><label>Tell us about it<textarea name="description" required placeholder="Color, brand, distinctive details…" rows={4} /></label><label>Where did you find it?<input name="location" required placeholder="Building, room, or landmark" /></label><label>Upload a photo (optional)<input ref={photoInputRef} name="image" type="file" accept="image/*" capture="environment" onChange={(event) => { setSelectedPhoto(event.target.files?.[0] ?? null); setReportError(""); }} /></label>{selectedPhoto && <div className="selected-photo"><span>{selectedPhoto.name}</span><button type="button" className="sign-in-link" onClick={() => { if (photoInputRef.current) photoInputRef.current.value = ""; setSelectedPhoto(null); }}>Remove photo</button></div>}{reportError && <p className="form-error" role="alert">{reportError}</p>}<button className="button button-primary form-submit" type="submit" disabled={reporting}>{reporting ? "Submitting…" : <>Submit report <Arrow /></>}</button></form></>}</div></div>}
     </main>
   );
 }
