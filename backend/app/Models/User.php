@@ -36,6 +36,21 @@ class User extends Authenticatable
         return $this->belongsToMany(LostFoundItem::class, 'saved_items');
     }
 
+    public function conversationsAsFirstUser(): HasMany
+    {
+        return $this->hasMany(Conversation::class, 'user_one_id');
+    }
+
+    public function conversationsAsSecondUser(): HasMany
+    {
+        return $this->hasMany(Conversation::class, 'user_two_id');
+    }
+
+    public function sentMessages(): HasMany
+    {
+        return $this->hasMany(Message::class, 'sender_id');
+    }
+
     public function comments(): HasMany
     {
         return $this->hasMany(ItemComment::class);

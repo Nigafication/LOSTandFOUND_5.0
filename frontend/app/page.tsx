@@ -56,6 +56,29 @@ type ItemComment = {
   replies?: ItemComment[];
 };
 
+type Conversation = {
+  id: number;
+  user: {
+    id: number;
+    name: string;
+    avatar: string | null;
+  };
+  last_message: {
+    body: string;
+    created_at: string;
+    sender_id: number;
+  } | null;
+  unread_count: number;
+};
+
+type PrivateMessage = {
+  id: number;
+  body: string;
+  sender_id: number;
+  read_at: string | null;
+  created_at: string;
+};
+
 type MatchSuggestion = {
   item: Pick<Item, "id" | "name" | "category" | "location" | "description" | "tone" | "icon">;
   score: number;
@@ -112,6 +135,15 @@ export default function Home() {
   const [commentError, setCommentError] = useState("");
   const [selectedProfile, setSelectedProfile] = useState<Profile | null>(null);
   const [showProfile, setShowProfile] = useState(false);
+  const [showMessages, setShowMessages] = useState(false);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeConversation, setActiveConversation] = useState<Conversation | null>(null);
+  const [privateMessages, setPrivateMessages] = useState<PrivateMessage[]>([]);
+  const [messageDraft, setMessageDraft] = useState('');
+  const [chatLoading, setChatLoading] = useState(false);
+  const [messageSending, setMessageSending] = useState(false);
+  const [chatError, setChatError] = useState('');
+
   const [showEditProfile, setShowEditProfile] = useState(false);
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileError, setProfileError] = useState("");
@@ -183,6 +215,121 @@ export default function Home() {
 
     return () => { active = false; };
   }, [selectedItem]);
+
+  const loadConversations = async () => {
+    try {
+      const response = await sanctumFetch("/api/conversations");
+      if (!response.ok) throw new Error("Unable to load conversations.");
+      const payload = await response.json();
+      setConversations(Array.isArray(payload.data) ? payload.data : []);
+    } catch {
+      setChatError("Unable to load your conversations. Please try again.");
+    }
+  };
+
+  const openConversation = async (conversation: Conversation) => {
+    setActiveConversation(conversation);
+    setPrivateMessages([]);
+    setMessageDraft("");
+    setChatError("");
+    setChatLoading(true);
+
+    try {
+      const response = await sanctumFetch(
+        `/api/conversations/${conversation.id}/messages`
+      );
+      if (!response.ok) throw new Error("Unable to load messages.");
+      const payload = await response.json();
+      setPrivateMessages(Array.isArray(payload.data) ? payload.data : []);
+      await loadConversations();
+    } catch {
+      setChatError("Unable to load this conversation.");
+    } finally {
+      setChatLoading(false);
+    }
+  };
+
+  const startPrivateChat = async () => {
+    if (!selectedProfile) return;
+
+    if (!currentProfile) {
+      setShowProfile(false);
+      setShowLogin(true);
+      return;
+    }
+
+    if (selectedProfile.id === currentProfile.id) return;
+
+    setChatError("");
+    setChatLoading(true);
+
+    try {
+      const response = await sanctumFetch(
+        `/api/users/${selectedProfile.id}/conversations`,
+        { method: "POST" }
+      );
+
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.message || "Unable to start conversation.");
+      }
+
+      const conversation: Conversation = payload.conversation;
+      setActiveConversation(conversation);
+      setPrivateMessages([]);
+      setMessageDraft("");
+      setShowProfile(false);
+      setShowMessages(true);
+
+      const messagesResponse = await sanctumFetch(
+        `/api/conversations/${conversation.id}/messages`
+      );
+
+      if (!messagesResponse.ok) throw new Error("Unable to load messages.");
+
+      const messagesPayload = await messagesResponse.json();
+      setPrivateMessages(Array.isArray(messagesPayload.data) ? messagesPayload.data : []);
+      await loadConversations();
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : "Unable to start conversation.");
+    } finally {
+      setChatLoading(false);
+    }
+  };
+
+  const sendPrivateMessage = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!activeConversation || !messageDraft.trim() || messageSending) return;
+
+    const body = messageDraft.trim();
+    setMessageSending(true);
+    setChatError("");
+
+    try {
+      const response = await sanctumFetch(
+        `/api/conversations/${activeConversation.id}/messages`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ body }),
+        }
+      );
+
+      const payload = await response.json();
+      if (!response.ok) {
+        throw new Error(payload.message || "Unable to send message.");
+      }
+
+      setPrivateMessages((previous) => [...previous, payload.message]);
+      setMessageDraft("");
+      await loadConversations();
+    } catch (error) {
+      setChatError(error instanceof Error ? error.message : "Unable to send message.");
+    } finally {
+      setMessageSending(false);
+    }
+  };
 
   const openPublicProfile = async (id: number) => {
     try {
@@ -630,7 +777,7 @@ export default function Home() {
       <header className="site-header">
         <a className="brand" href="#top" aria-label="Campus Lost and Found home"><Mark /><span>campus<br /><strong>lost & found</strong></span></a>
         <nav className="desktop-nav" aria-label="Main navigation"><a href="#browse">Browse items</a><a href="#how-it-works">How it works</a><a href="#faq">FAQ</a></nav>
-        <div className="header-actions"><button className="saved-link" onClick={() => setQuery("saved")}><span className="saved-dot">{saved.length}</span> Saved items</button>{user ? <><button className="user-pill profile-trigger" onClick={() => setShowEditProfile(true)}>{currentProfile?.avatar ? <img src={currentProfile.avatar} alt="" /> : <span className="profile-initial">{(user || "U").charAt(0).toUpperCase()}</span>} Hi, {user} <span>✎</span></button><button className="sign-in-link" onClick={handleLogout}>Log out</button>{logoutError && <span className="form-error">{logoutError}</span>}</> : <><button className="sign-in-link" onClick={() => setShowLogin(true)}>Sign in</button><button className="sign-in-link" onClick={() => setShowSignup(true)}>Sign up</button></>}<button className="button button-dark button-small" onClick={openReport}>Report an item <Arrow /></button></div>
+        <div className="header-actions">{user && <button className="messages-link" onClick={() => { setShowMessages(true); setActiveConversation(null); setChatError(""); void loadConversations(); }}>Messages</button>}<button className="saved-link" onClick={() => setQuery("saved")}><span className="saved-dot">{saved.length}</span> Saved items</button>{user ? <><button className="user-pill profile-trigger" onClick={() => setShowEditProfile(true)}>{currentProfile?.avatar ? <img src={currentProfile.avatar} alt="" /> : <span className="profile-initial">{(user || "U").charAt(0).toUpperCase()}</span>} Hi, {user} <span>✎</span></button><button className="sign-in-link" onClick={handleLogout}>Log out</button>{logoutError && <span className="form-error">{logoutError}</span>}</> : <><button className="sign-in-link" onClick={() => setShowLogin(true)}>Sign in</button><button className="sign-in-link" onClick={() => setShowSignup(true)}>Sign up</button></>}<button className="button button-dark button-small" onClick={openReport}>Report an item <Arrow /></button></div>
       </header>
 
       <section className="hero" id="top">
@@ -710,6 +857,75 @@ export default function Home() {
   </section>
 </div></div></div>}
 
+      {showMessages && <div className="modal-backdrop chat-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowMessages(false)}>
+        <div className="modal chat-modal" role="dialog" aria-modal="true" aria-labelledby="messages-title">
+          <button className="modal-close" onClick={() => setShowMessages(false)} aria-label="Close messages">×</button>
+          <p className="eyebrow">PRIVATE CONVERSATIONS</p>
+          <h2 id="messages-title">Messages</h2>
+          {chatError && <p className="form-error" role="alert">{chatError}</p>}
+          <div className="chat-layout">
+            <aside className="chat-conversation-list" aria-label="Your conversations">
+              <div className="chat-list-heading">
+                <strong>Inbox</strong>
+                <button type="button" className="sign-in-link" onClick={() => void loadConversations()}>Refresh</button>
+              </div>
+              {conversations.length === 0
+                ? <p className="chat-empty">No conversations yet. Visit a member's profile and select Message to start chatting.</p>
+                : conversations.map((conversation) => <button
+                    type="button"
+                    key={conversation.id}
+                    className={`chat-conversation ${activeConversation?.id === conversation.id ? "active" : ""}`}
+                    onClick={() => void openConversation(conversation)}
+                  >
+                    <span className="chat-avatar">{conversation.user.avatar ? <img src={conversation.user.avatar} alt="" /> : conversation.user.name.charAt(0).toUpperCase()}</span>
+                    <span className="chat-conversation-copy">
+                      <strong>{conversation.user.name}</strong>
+                      <small>{conversation.last_message?.body || "Start a conversation"}</small>
+                    </span>
+                    {conversation.unread_count > 0 && <span className="chat-unread">{conversation.unread_count}</span>}
+                  </button>)}
+            </aside>
+            <section className="chat-thread" aria-label="Message conversation">
+              {activeConversation ? <>
+                <div className="chat-thread-heading">
+                  <strong>{activeConversation.user.name}</strong>
+                  <button type="button" className="sign-in-link chat-back-button" onClick={() => setActiveConversation(null)}>Back to inbox</button>
+                </div>
+                <div className="chat-message-list">
+                  {chatLoading && privateMessages.length === 0
+                    ? <p className="chat-empty">Loading messages...</p>
+                    : privateMessages.length === 0
+                      ? <p className="chat-empty">This is the beginning of your conversation. Say hello!</p>
+                      : privateMessages.map((message) => <div key={message.id} className={`chat-message-row ${message.sender_id === currentProfile?.id ? "sent" : "received"}`}>
+                          <div className="chat-message-bubble">
+                            <p>{message.body}</p>
+                            <small>{new Date(message.created_at).toLocaleString()}</small>
+                          </div>
+                        </div>)}
+                </div>
+                <form className="chat-compose" onSubmit={sendPrivateMessage}>
+                  <textarea
+                    value={messageDraft}
+                    onChange={(event) => setMessageDraft(event.target.value)}
+                    maxLength={5000}
+                    rows={2}
+                    placeholder="Write a private message..."
+                    aria-label="Write a private message"
+                  />
+                  <button className="button button-primary" type="submit" disabled={messageSending || !messageDraft.trim()}>
+                    {messageSending ? "Sending..." : "Send"}
+                  </button>
+                </form>
+              </> : <div className="chat-no-selection">
+                <span>✉</span>
+                <strong>Your private messages</strong>
+                <p>Select a conversation to read and reply, or message someone from their profile.</p>
+              </div>}
+            </section>
+          </div>
+        </div>
+      </div>}
+
       {showProfile && selectedProfile && <div className="modal-backdrop profile-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowProfile(false)}>
         <div className="modal profile-modal" role="dialog" aria-modal="true" aria-labelledby="public-profile-title">
           <button className="modal-close" onClick={() => setShowProfile(false)} aria-label="Close profile">×</button>
@@ -718,7 +934,8 @@ export default function Home() {
           <h2 id="public-profile-title">{selectedProfile.name}</h2>
           <p className="profile-bio">{selectedProfile.bio || "This member hasn't added a bio yet."}</p>
           {selectedProfile.joined_at && <p className="profile-joined">Member since {new Date(selectedProfile.joined_at).toLocaleDateString()}</p>}
-          <button className="button button-primary form-submit" onClick={() => setShowProfile(false)}>Close profile</button>
+          {selectedProfile.id !== currentProfile?.id && <button className="button button-primary form-submit" onClick={() => void startPrivateChat()} disabled={chatLoading}>{chatLoading ? "Opening chat..." : "Message"}</button>}
+
         </div>
       </div>}
 

@@ -3,6 +3,7 @@
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\ItemCommentController;
 use App\Http\Controllers\LostFoundItemController;
+use App\Http\Controllers\PrivateMessageController;
 use App\Http\Controllers\UserProfileController;
 use Illuminate\Support\Facades\Route;
 
@@ -18,6 +19,12 @@ Route::get('/users/{user}/profile', [UserProfileController::class, 'show']);
 // Protected routes.
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/user', [AuthController::class, 'profile']);
+
+    Route::get('/conversations', [PrivateMessageController::class, 'index']);
+    Route::post('/users/{user}/conversations', [PrivateMessageController::class, 'start']);
+    Route::get('/conversations/{conversation}/messages', [PrivateMessageController::class, 'messages']);
+    Route::post('/conversations/{conversation}/messages', [PrivateMessageController::class, 'send']);
+
     Route::post('/logout', [AuthController::class, 'logout']);
 
     Route::patch('/profile', [UserProfileController::class, 'update']);
