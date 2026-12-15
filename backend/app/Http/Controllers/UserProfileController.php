@@ -29,7 +29,7 @@ class UserProfileController extends Controller
         $user = $request->user();
 
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:120'],
+            'name' => ['nullable', 'string', 'max:120'],
             'bio' => ['nullable', 'string', 'max:500'],
             'avatar' => ['nullable', 'image', 'max:5120'],
         ]);
@@ -37,8 +37,13 @@ class UserProfileController extends Controller
         $disk = config('filesystems.default');
         $oldAvatar = $user->avatar_path;
 
-        $user->name = $data['name'];
-        $user->bio = $data['bio'] ?? null;
+        if (!empty($data['name'])) {
+            $user->name = $data['name'];
+        }
+
+        if (array_key_exists('bio', $data)) {
+            $user->bio = $data['bio'];
+        }
 
         if ($request->hasFile('avatar')) {
             $user->avatar_path = $request->file('avatar')->store('avatars', $disk);

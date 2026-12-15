@@ -289,12 +289,13 @@ export default function Home() {
 
     const form = event.currentTarget;
     const data = new FormData(form);
+    data.append("_method", "PATCH");
     setProfileSaving(true);
     setProfileError("");
 
     try {
       const response = await sanctumFetch("/api/profile", {
-        method: "PATCH",
+        method: "POST",
         body: data,
       });
       const payload = await response.json().catch(() => ({}));
@@ -712,7 +713,7 @@ export default function Home() {
           <h2 id="edit-profile-title">Edit your profile</h2>
           <div className="profile-large-avatar">{currentProfile?.avatar ? <img src={currentProfile.avatar} alt="Your profile" /> : (user || "U").charAt(0).toUpperCase()}</div>
           <form onSubmit={updateProfile}>
-            <label>Full name<input name="name" required maxLength={120} defaultValue={currentProfile?.name || user || ""} /></label>
+            <label>Full name<input name="name" maxLength={120} defaultValue={currentProfile?.name || user || ""} /></label>
             <label>About you<textarea name="bio" maxLength={500} rows={3} defaultValue={currentProfile?.bio || ""} placeholder="Write a short introduction..." /></label>
             <label>Profile picture<input name="avatar" type="file" accept="image/*" /></label>
             {profileError && <p className="form-error">{profileError}</p>}
