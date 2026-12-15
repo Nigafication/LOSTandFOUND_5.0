@@ -12,7 +12,7 @@ class LostFoundItemController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = LostFoundItem::query()->latest('occurred_at');
+        $query = LostFoundItem::query()->with('reporter:id,name,avatar_path')->latest('occurred_at');
 
         if ($request->filled('category') && $request->string('category')->lower()->toString() !== 'all items') {
             $query->where('category', $request->string('category'));
@@ -40,6 +40,14 @@ class LostFoundItemController extends Controller
                 'date' => optional($item->occurred_at)->format('M d, Y'),
                 'age' => optional($item->occurred_at)->diffForHumans(),
                 'kind' => $item->kind,
+                'is_anonymous' => (bool) $item->is_anonymous,
+                'reporter' => (!$item->is_anonymous || ($user && (int) $item->reported_by === (int) $user->id)) && $item->reporter ? [
+                    'id' => $item->reporter->id,
+                    'name' => $item->reporter->name,
+                    'avatar' => $item->reporter->avatar_path
+                        ? Storage::disk(config('filesystems.default'))->url($item->reporter->avatar_path)
+                        : null,
+                ] : null,
                 'status' => match ([$item->kind, $item->status]) {
                     ['lost', 'open'] => $user && $item->reported_by === $user->id ? 'Lost' : 'Pending',
                     ['found', 'open'] => $user && $item->reported_by === $user->id ? 'Found' : 'Pending',
@@ -69,8 +77,10 @@ class LostFoundItemController extends Controller
             'location' => ['required', 'string', 'max:160'],
             'occurred_at' => ['nullable', 'date'],
             'image' => ['nullable', 'image', 'max:5120'],
+            'is_anonymous' => ['sometimes', 'boolean'],
         ]);
 
+        $data['is_anonymous'] = $request->boolean('is_anonymous');
         $disk = config('filesystems.default');
 
         if ($request->hasFile('image')) {
@@ -83,10 +93,19 @@ class LostFoundItemController extends Controller
             'icon' => '◌',
         ]);
 
+        $item->load('reporter:id,name,avatar_path');
+
         return response()->json([
             'item' => [
                 ...$item->toArray(),
                 'image' => $item->image_path ? Storage::disk($disk)->url($item->image_path) : null,
+                'reporter' => !$item->is_anonymous && $item->reporter ? [
+                    'id' => $item->reporter->id,
+                    'name' => $item->reporter->name,
+                    'avatar' => $item->reporter->avatar_path
+                        ? Storage::disk($disk)->url($item->reporter->avatar_path)
+                        : null,
+                ] : null,
             ],
         ], 201);
     }
@@ -158,6 +177,7 @@ class LostFoundItemController extends Controller
             'id' => $item->id, 'name' => $item->title, 'category' => $item->category,
             'location' => $item->location, 'date' => optional($item->occurred_at)->format('M d, Y'),
             'description' => $item->description, 'status' => $item->status,
+            'is_anonymous' => (bool) $item->is_anonymous,
             'tone' => $item->tone, 'icon' => $item->icon,
         ];
     }

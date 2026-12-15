@@ -14,12 +14,12 @@ class LostFoundItem extends Model
 
     protected $fillable = [
         'reported_by', 'title', 'kind', 'category', 'description', 'location',
-        'occurred_at', 'status', 'tone', 'icon', 'image_path',
+        'occurred_at', 'status', 'tone', 'icon', 'image_path', 'is_anonymous',
     ];
 
     protected function casts(): array
     {
-        return ['occurred_at' => 'datetime'];
+        return ['occurred_at' => 'datetime', 'is_anonymous' => 'boolean'];
     }
 
     public function reporter(): BelongsTo

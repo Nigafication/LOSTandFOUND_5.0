@@ -271,4 +271,47 @@ class CommentAndStatusTest extends TestCase
             ->assertJsonPath('data.0.status', 'Pending');
     }
 
+
+    public function test_anonymous_item_posts_hide_the_reporters_identity(): void
+    {
+        $owner = $this->makeUser('Anonymous Owner');
+        $visitor = $this->makeUser('Visitor');
+
+        $this->actingAs($owner)
+            ->postJson('/api/items', [
+                'title' => 'Anonymous test item',
+                'kind' => 'found',
+                'category' => 'Electronics',
+                'description' => 'A description for the anonymous item.',
+                'location' => 'Library',
+                'is_anonymous' => true,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('item.is_anonymous', true);
+
+        $this->assertDatabaseHas('lost_found_items', [
+            'title' => 'Anonymous test item',
+            'reported_by' => $owner->id,
+            'is_anonymous' => true,
+        ]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/items')
+            ->assertOk()
+            ->assertJsonPath('data.0.is_anonymous', true)
+            ->assertJsonPath('data.0.reporter.id', $owner->id)
+            ->assertJsonPath('data.0.reporter.name', 'Anonymous Owner')
+            ->assertJsonPath('data.0.can_delete', true)
+            ->assertJsonPath('data.0.can_update_status', true);
+
+        $this->actingAs($visitor, 'sanctum')
+            ->getJson('/api/items')
+            ->assertOk()
+            ->assertJsonPath('data.0.is_anonymous', true)
+            ->assertJsonPath('data.0.reporter', null)
+            ->assertJsonPath('data.0.status', 'Pending')
+            ->assertJsonPath('data.0.can_delete', false)
+            ->assertJsonPath('data.0.can_update_status', false);
+    }
+
 }
