@@ -37,8 +37,8 @@ class LostFoundItemController extends Controller
                 'name' => $item->title,
                 'category' => $item->category,
                 'location' => $item->location,
-                'date' => optional($item->occurred_at)->format('M d, Y'),
-                'age' => optional($item->occurred_at)->diffForHumans(),
+                'date' => optional($item->created_at)->format('M d, Y'),
+                'age' => optional($item->created_at)->diffForHumans(),
                 'kind' => $item->kind,
                 'is_anonymous' => (bool) $item->is_anonymous,
                 'reporter' => (!$item->is_anonymous || ($user && (int) $item->reported_by === (int) $user->id)) && $item->reporter ? [
@@ -175,7 +175,7 @@ class LostFoundItemController extends Controller
     {
         return [
             'id' => $item->id, 'name' => $item->title, 'category' => $item->category,
-            'location' => $item->location, 'date' => optional($item->occurred_at)->format('M d, Y'),
+            'location' => $item->location, 'date' => optional($item->created_at)->format('M d, Y'),
             'description' => $item->description, 'status' => $item->status,
             'is_anonymous' => (bool) $item->is_anonymous,
             'tone' => $item->tone, 'icon' => $item->icon,
