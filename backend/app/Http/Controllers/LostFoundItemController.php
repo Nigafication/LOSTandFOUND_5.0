@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\LostFoundItem;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class LostFoundItemController extends Controller
@@ -182,21 +183,27 @@ class LostFoundItemController extends Controller
 
     public function updateStatus(Request $request, LostFoundItem $item): JsonResponse
     {
-        if ($item->reported_by !== $request->user()->id) {
-            return response()->json(["message" => "You are not authorized to update this item."], 403);
-        }
+        return DB::transaction(function () use ($request, $item) {
+            $lockedItem = LostFoundItem::query()
+                ->lockForUpdate()
+                ->findOrFail($item->id);
 
-        if ($item->status !== "open") {
-            return response()->json(["message" => "This item has already been updated."], 409);
-        }
+            if ($lockedItem->reported_by !== $request->user()->id) {
+                return response()->json(["message" => "You are not authorized to update this item."], 403);
+            }
 
-        $item->status = $item->kind === "lost" ? "claimed" : "closed";
-        $item->save();
+            if ($lockedItem->status !== "open") {
+                return response()->json(["message" => "This item has already been updated."], 409);
+            }
 
-        return response()->json([
-            "id" => $item->id,
-            "status" => $item->kind === "lost" ? "Founded" : "Returned",
-        ]);
+            $lockedItem->status = $lockedItem->kind === "lost" ? "claimed" : "closed";
+            $lockedItem->save();
+
+            return response()->json([
+                "id" => $lockedItem->id,
+                "status" => $lockedItem->kind === "lost" ? "Founded" : "Returned",
+            ]);
+        });
     }
 
     public function save(Request $request, LostFoundItem $item): JsonResponse

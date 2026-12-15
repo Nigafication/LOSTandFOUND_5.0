@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'password'])]
+#[Fillable(['name', 'email', 'password', 'bio', 'avatar_path'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -34,5 +34,10 @@ class User extends Authenticatable
     public function savedItems(): BelongsToMany
     {
         return $this->belongsToMany(LostFoundItem::class, 'saved_items');
+    }
+
+    public function comments(): HasMany
+    {
+        return $this->hasMany(ItemComment::class);
     }
 }

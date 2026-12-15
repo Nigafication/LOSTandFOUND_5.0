@@ -32,6 +32,26 @@ type Item = {
   saved?: boolean;
 };
 
+type Profile = {
+  id: number;
+  name: string;
+  bio: string | null;
+  avatar: string | null;
+  joined_at?: string;
+};
+
+type ItemComment = {
+  id: number;
+  body: string;
+  created_at: string;
+  user: {
+    id: number;
+    name: string;
+    bio: string | null;
+    avatar: string | null;
+  };
+};
+
 type MatchSuggestion = {
   item: Pick<Item, "id" | "name" | "category" | "location" | "description" | "tone" | "icon">;
   score: number;
@@ -67,13 +87,26 @@ export default function Home() {
   const [reporting, setReporting] = useState(false);
   const [reportError, setReportError] = useState("");
   const [selectedPhoto, setSelectedPhoto] = useState<File | null>(null);
-  const photoInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const browseInputRef = useRef<HTMLInputElement>(null);
   const [matchSuggestions, setMatchSuggestions] = useState<MatchSuggestion[]>([]);
   const [showLogin, setShowLogin] = useState(false);
   const [showSignup, setShowSignup] = useState(false);
   const [signupError, setSignupError] = useState("");
   const [signingUp, setSigningUp] = useState(false);
   const [user, setUser] = useState<string | null>(null);
+  const [currentProfile, setCurrentProfile] = useState<Profile | null>(null);
+  const [comments, setComments] = useState<ItemComment[]>([]);
+  const [commentsLocked, setCommentsLocked] = useState(false);
+  const [commentText, setCommentText] = useState("");
+  const [commentsLoading, setCommentsLoading] = useState(false);
+  const [commentSubmitting, setCommentSubmitting] = useState(false);
+  const [commentError, setCommentError] = useState("");
+  const [selectedProfile, setSelectedProfile] = useState<Profile | null>(null);
+  const [showProfile, setShowProfile] = useState(false);
+  const [showEditProfile, setShowEditProfile] = useState(false);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileError, setProfileError] = useState("");
   const [loginError, setLoginError] = useState("");
   const [loggingIn, setLoggingIn] = useState(false);
   const [logoutError, setLogoutError] = useState("");
@@ -99,6 +132,7 @@ export default function Home() {
         if (userResponse.ok) {
           const payload = await userResponse.json();
           setUser(payload.user?.name ?? null);
+          if (payload.user) setCurrentProfile(payload.user);
         }
       } finally {
         setLoadingItems(false);
@@ -106,6 +140,120 @@ export default function Home() {
     };
     void loadSessionAndItems();
   }, []);
+
+  useEffect(() => {
+    if (!selectedItem) {
+      setComments([]);
+      setCommentsLocked(false);
+      setCommentText("");
+      setCommentError("");
+      return;
+    }
+
+    let active = true;
+    setCommentsLoading(true);
+    setCommentError("");
+
+    fetch(`${API_URL}/api/items/${selectedItem.id}/comments`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Unable to load comments.");
+        return response.json();
+      })
+      .then((payload) => {
+        if (!active) return;
+        setComments(Array.isArray(payload.data) ? payload.data : []);
+        setCommentsLocked(Boolean(payload.comments_locked));
+      })
+      .catch(() => {
+        if (active) setCommentError("Comments could not be loaded. Please try again.");
+      })
+      .finally(() => {
+        if (active) setCommentsLoading(false);
+      });
+
+    return () => { active = false; };
+  }, [selectedItem]);
+
+  const openPublicProfile = async (id: number) => {
+    try {
+      const response = await fetch(`${API_URL}/api/users/${id}/profile`);
+      if (!response.ok) throw new Error("Profile unavailable.");
+      const payload = await response.json();
+      setSelectedProfile(payload.user);
+      setShowProfile(true);
+    } catch {
+      window.alert("Unable to load this user's profile.");
+    }
+  };
+
+  const submitComment = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedItem || !commentText.trim() || commentSubmitting || commentsLocked) return;
+
+    if (!user) {
+      setShowLogin(true);
+      return;
+    }
+
+    setCommentSubmitting(true);
+    setCommentError("");
+
+    try {
+      const response = await sanctumFetch(`/api/items/${selectedItem.id}/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body: commentText.trim() }),
+      });
+      const payload = await response.json().catch(() => ({}));
+
+      if (response.status === 409) {
+        setCommentsLocked(true);
+        throw new Error(payload.message || "Comments are locked for this item.");
+      }
+      if (!response.ok) {
+        const errors = payload.errors ? Object.values(payload.errors).flat().join(" ") : "";
+        throw new Error(errors || payload.message || "Unable to post your comment.");
+      }
+
+      setComments((current) => [...current, payload.comment]);
+      setCommentText("");
+    } catch (error) {
+      setCommentError(error instanceof Error ? error.message : "Unable to post your comment.");
+    } finally {
+      setCommentSubmitting(false);
+    }
+  };
+
+  const updateProfile = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (profileSaving) return;
+
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    setProfileSaving(true);
+    setProfileError("");
+
+    try {
+      const response = await sanctumFetch("/api/profile", {
+        method: "PATCH",
+        body: data,
+      });
+      const payload = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        const errors = payload.errors ? Object.values(payload.errors).flat().join(" ") : "";
+        throw new Error(errors || payload.message || "Unable to update your profile.");
+      }
+
+      setCurrentProfile(payload.user);
+      setUser(payload.user.name);
+      setShowEditProfile(false);
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : "Unable to update your profile.");
+    } finally {
+      setProfileSaving(false);
+    }
+  };
 
   const filteredItems = useMemo(() => {
     const normalized = query.toLowerCase().trim();
@@ -157,6 +305,8 @@ export default function Home() {
 
     const form = event.currentTarget;
     const data = new FormData(form);
+    data.delete("image");
+    if (selectedPhoto) data.append("image", selectedPhoto);
     const kind = String(data.get("kind") ?? "found");
     const matchPayload = {
       title: String(data.get("title") ?? ""),
@@ -203,9 +353,8 @@ export default function Home() {
       setSubmitted(true);
       setSelectedPhoto(null);
 
-      if (photoInputRef.current) {
-        photoInputRef.current.value = "";
-      }
+      if (cameraInputRef.current) cameraInputRef.current.value = "";
+      if (browseInputRef.current) browseInputRef.current.value = "";
 
       if (kind === "lost") {
         try {
@@ -249,6 +398,12 @@ export default function Home() {
       if (!data.token) throw new Error("Authentication token missing.");
       localStorage.setItem("lostandfound_token", data.token);
       setUser(data.user?.name ?? email.split("@")[0]);
+      setCurrentProfile(data.user ? {
+        id: data.user.id,
+        name: data.user.name,
+        bio: data.user.bio ?? null,
+        avatar: data.user.avatar ?? null,
+      } : null);
       setShowLogin(false);
     } catch {
       setLoginError("We couldn't sign you in. Check your email and password, then try again.");
@@ -297,6 +452,12 @@ export default function Home() {
       if (!data.token) throw new Error("Authentication token missing.");
       localStorage.setItem("lostandfound_token", data.token);
       setUser(data.user?.name ?? name);
+      setCurrentProfile(data.user ? {
+        id: data.user.id,
+        name: data.user.name,
+        bio: data.user.bio ?? null,
+        avatar: data.user.avatar ?? null,
+      } : null);
       setShowSignup(false);
     } catch (error) {
       setSignupError(error instanceof Error ? error.message : "We couldn't create your account. Please try again.");
@@ -319,6 +480,9 @@ export default function Home() {
 
       localStorage.removeItem("lostandfound_token");
       setUser(null);
+      setCurrentProfile(null);
+      setShowProfile(false);
+      setShowEditProfile(false);
       setShowLogin(false);
       setShowSignup(false);
     } catch {
@@ -332,7 +496,7 @@ export default function Home() {
       <header className="site-header">
         <a className="brand" href="#top" aria-label="Campus Lost and Found home"><Mark /><span>campus<br /><strong>lost & found</strong></span></a>
         <nav className="desktop-nav" aria-label="Main navigation"><a href="#browse">Browse items</a><a href="#how-it-works">How it works</a><a href="#faq">FAQ</a></nav>
-        <div className="header-actions"><button className="saved-link" onClick={() => setQuery("saved")}><span className="saved-dot">{saved.length}</span> Saved items</button>{user ? <><span className="user-pill">Hi, {user}</span><button className="sign-in-link" onClick={handleLogout}>Log out</button>{logoutError && <span className="form-error">{logoutError}</span>}</> : <><button className="sign-in-link" onClick={() => setShowLogin(true)}>Sign in</button><button className="sign-in-link" onClick={() => setShowSignup(true)}>Sign up</button></>}<button className="button button-dark button-small" onClick={openReport}>Report an item <Arrow /></button></div>
+        <div className="header-actions"><button className="saved-link" onClick={() => setQuery("saved")}><span className="saved-dot">{saved.length}</span> Saved items</button>{user ? <><button className="user-pill profile-trigger" onClick={() => setShowEditProfile(true)}>{currentProfile?.avatar ? <img src={currentProfile.avatar} alt="" /> : <span className="profile-initial">{(user || "U").charAt(0).toUpperCase()}</span>} Hi, {user} <span>✎</span></button><button className="sign-in-link" onClick={handleLogout}>Log out</button>{logoutError && <span className="form-error">{logoutError}</span>}</> : <><button className="sign-in-link" onClick={() => setShowLogin(true)}>Sign in</button><button className="sign-in-link" onClick={() => setShowSignup(true)}>Sign up</button></>}<button className="button button-dark button-small" onClick={openReport}>Report an item <Arrow /></button></div>
       </header>
 
       <section className="hero" id="top">
@@ -355,7 +519,53 @@ export default function Home() {
 
       <footer><a className="brand footer-brand" href="#top"><Mark /><span>campus<br /><strong>lost & found</strong></span></a><p>Made for the things that matter.<br />© 2024 Campus Lost & Found</p><div className="footer-links"><a href="#how-it-works">How it works</a><a href="#faq">Privacy & safety</a><a href="mailto:lostandfound@example.edu">Contact</a></div></footer>
 
-      {selectedItem && <div className="modal-backdrop item-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedItem(null); }}><div className="modal item-detail-modal" role="dialog" aria-modal="true" aria-labelledby="item-detail-title"><button className="modal-close" onClick={() => setSelectedItem(null)} aria-label="Close item details">×</button><p className="eyebrow">ITEM DETAILS</p><div className={`item-detail-visual ${selectedItem.tone}`}>{selectedItem.image ? <button type="button" className="zoom-image-trigger" onClick={() => { setZoomedImage(selectedItem.image!); setImageZoom(1); }} aria-label="Zoom in on item photo"><img src={selectedItem.image} alt={selectedItem.name} /><span>⌕ Click to enlarge</span></button> : <span>{selectedItem.icon}</span>}</div><div className="item-detail-info"><div className="item-detail-tags"><span>{selectedItem.category}</span><span>{selectedItem.status}</span></div><h2 id="item-detail-title">{selectedItem.name}</h2><p className="item-detail-description">{selectedItem.description}</p><div className="item-detail-meta"><div><small>LOCATION</small><strong>⌖ {selectedItem.location}</strong></div><div><small>DATE REPORTED</small><strong>{selectedItem.date}</strong></div><div><small>LISTED</small><strong>{selectedItem.age}</strong></div></div><button className="button button-primary item-detail-close" onClick={() => setSelectedItem(null)}>Close details</button></div></div></div>}
+      {selectedItem && <div className="modal-backdrop item-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedItem(null); }}><div className="modal item-detail-modal" role="dialog" aria-modal="true" aria-labelledby="item-detail-title"><button className="modal-close" onClick={() => setSelectedItem(null)} aria-label="Close item details">×</button><p className="eyebrow">ITEM DETAILS</p><div className={`item-detail-visual ${selectedItem.tone}`}>{selectedItem.image ? <button type="button" className="zoom-image-trigger" onClick={() => { setZoomedImage(selectedItem.image!); setImageZoom(1); }} aria-label="Zoom in on item photo"><img src={selectedItem.image} alt={selectedItem.name} /><span>⌕ Click to enlarge</span></button> : <span>{selectedItem.icon}</span>}</div><div className="item-detail-info"><div className="item-detail-tags"><span>{selectedItem.category}</span><span>{selectedItem.status}</span></div><h2 id="item-detail-title">{selectedItem.name}</h2><p className="item-detail-description">{selectedItem.description}</p><div className="item-detail-meta"><div><small>LOCATION</small><strong>⌖ {selectedItem.location}</strong></div><div><small>DATE REPORTED</small><strong>{selectedItem.date}</strong></div><div><small>LISTED</small><strong>{selectedItem.age}</strong></div></div><section className="comment-section">
+    <div className="comment-heading">
+      <div><p className="eyebrow">COMMUNITY DISCUSSION</p><h3>Comments <span>{comments.length}</span></h3></div>
+      {commentsLocked && <span className="comment-lock-label">🔒 Locked</span>}
+    </div>
+    {commentsLoading ? <p className="comment-muted">Loading comments...</p> : comments.length === 0 ? <p className="comment-muted">No comments yet. Be the first to leave a helpful message.</p> : <div className="comment-list">{comments.map((comment) => <article className="comment-card" key={comment.id}>
+      <button type="button" className="comment-author" onClick={() => void openPublicProfile(comment.user.id)}>
+        {comment.user.avatar ? <img src={comment.user.avatar} alt="" /> : <span className="profile-initial">{comment.user.name.charAt(0).toUpperCase()}</span>}
+        <span><strong>{comment.user.name}</strong><small>{new Date(comment.created_at).toLocaleString()}</small></span>
+      </button>
+      <p>{comment.body}</p>
+    </article>)}</div>}
+    {commentsLocked ? <p className="comment-locked-message">Comments are closed because this item has been resolved.</p> : <form className="comment-form" onSubmit={submitComment}>
+      <textarea value={commentText} onChange={(event) => setCommentText(event.target.value)} maxLength={2000} rows={3} placeholder={user ? "Write a helpful comment..." : "Sign in to leave a comment"} />
+      {commentError && <p className="form-error">{commentError}</p>}
+      <button className="button button-primary" type="submit" disabled={commentSubmitting || !commentText.trim()}>{commentSubmitting ? "Posting..." : "Post comment"}</button>
+    </form>}
+  </section>
+  <button className="button button-primary item-detail-close" onClick={() => setSelectedItem(null)}>Close details</button></div></div></div>}
+
+      {showProfile && selectedProfile && <div className="modal-backdrop profile-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowProfile(false)}>
+        <div className="modal profile-modal" role="dialog" aria-modal="true" aria-labelledby="public-profile-title">
+          <button className="modal-close" onClick={() => setShowProfile(false)} aria-label="Close profile">×</button>
+          <p className="eyebrow">COMMUNITY MEMBER</p>
+          <div className="profile-large-avatar">{selectedProfile.avatar ? <img src={selectedProfile.avatar} alt="" /> : selectedProfile.name.charAt(0).toUpperCase()}</div>
+          <h2 id="public-profile-title">{selectedProfile.name}</h2>
+          <p className="profile-bio">{selectedProfile.bio || "This member hasn't added a bio yet."}</p>
+          {selectedProfile.joined_at && <p className="profile-joined">Member since {new Date(selectedProfile.joined_at).toLocaleDateString()}</p>}
+          <button className="button button-primary form-submit" onClick={() => setShowProfile(false)}>Close profile</button>
+        </div>
+      </div>}
+
+      {showEditProfile && <div className="modal-backdrop profile-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowEditProfile(false)}>
+        <div className="modal profile-modal" role="dialog" aria-modal="true" aria-labelledby="edit-profile-title">
+          <button className="modal-close" onClick={() => setShowEditProfile(false)} aria-label="Close profile editor">×</button>
+          <p className="eyebrow">YOUR ACCOUNT</p>
+          <h2 id="edit-profile-title">Edit your profile</h2>
+          <div className="profile-large-avatar">{currentProfile?.avatar ? <img src={currentProfile.avatar} alt="Your profile" /> : (user || "U").charAt(0).toUpperCase()}</div>
+          <form onSubmit={updateProfile}>
+            <label>Full name<input name="name" required maxLength={120} defaultValue={currentProfile?.name || user || ""} /></label>
+            <label>About you<textarea name="bio" maxLength={500} rows={3} defaultValue={currentProfile?.bio || ""} placeholder="Write a short introduction..." /></label>
+            <label>Profile picture<input name="avatar" type="file" accept="image/*" /></label>
+            {profileError && <p className="form-error">{profileError}</p>}
+            <button className="button button-primary form-submit" type="submit" disabled={profileSaving}>{profileSaving ? "Saving..." : "Save profile"}</button>
+          </form>
+        </div>
+      </div>}
 
       {zoomedImage && <div className="photo-zoom-backdrop" role="dialog" aria-modal="true" aria-label="Enlarged item photo" onMouseDown={(event) => { if (event.target === event.currentTarget) setZoomedImage(null); }}>
         <button className="photo-zoom-close" onClick={() => setZoomedImage(null)} aria-label="Close photo viewer">×</button>
@@ -372,7 +582,13 @@ export default function Home() {
 
       {showSignup && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowSignup(false)}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="signup-title"><button className="modal-close" onClick={() => setShowSignup(false)} aria-label="Close registration form">×</button><p className="eyebrow">CREATE YOUR ACCOUNT</p><h2 id="signup-title">Join the community</h2><p className="modal-lede">Create an account to report items, save listings, and help reunite belongings with their owners.</p><form onSubmit={handleSignup}><label>Full name<input name="name" type="text" required maxLength={120} placeholder="Your full name" /></label><label>Email address<input name="email" type="email" required placeholder="you@campus.edu" /></label><label>Password<input name="password" type="password" required minLength={8} placeholder="At least 8 characters" /></label><label>Confirm password<input name="password_confirmation" type="password" required minLength={8} placeholder="Enter your password again" /></label>{signupError && <p className="form-error">{signupError}</p>}<button className="button button-primary form-submit" type="submit" disabled={signingUp}>{signingUp ? "Creating account…" : <>Create account <Arrow /></>}</button></form><p className="modal-footnote">Already have an account? <button type="button" className="sign-in-link" onClick={() => { setShowSignup(false); setShowLogin(true); }}>Sign in</button></p></div></div>}
 
-      {showReport && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowReport(false)}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="report-title"><button className="modal-close" onClick={() => setShowReport(false)} aria-label="Close report form">×</button>{submitted ? <div className="success-state"><div className="success-mark">✓</div><p className="eyebrow">THANK YOU</p><h2>Your report is in.</h2><p>We&apos;ll review the details and add your item to the board when it&apos;s ready.</p>{matchSuggestions.length > 0 && <div className="match-panel"><p className="eyebrow">SMART MATCH SUGGESTIONS</p><p className="match-intro">These found items share details with your lost-item report. Please verify ownership with campus staff.</p>{matchSuggestions.map((match) => <article className="match-card" key={match.item.id}><div className={`match-icon ${match.item.tone}`}>{match.item.icon}</div><div><strong>{match.item.name}</strong><span>{match.score}% match · {match.item.location}</span><small>{match.reasons.join(" · ")}</small></div></article>)}</div>}{matchSuggestions.length === 0 && <p className="match-empty">No close matches yet. We&apos;ll keep the report on the board for future review.</p>}<button className="button button-primary" onClick={() => { setSubmitted(false); setShowReport(false); setMatchSuggestions([]); }}>Back to the board <Arrow /></button></div> : <><p className="eyebrow">HELP IT FIND A HOME</p><h2 id="report-title">Report an item</h2><p className="modal-lede">Found something around campus? Give us the details and we&apos;ll take it from there.</p><form onSubmit={handleReport}><label>What did you find?<input name="title" required placeholder="Item name" /></label><label>Item type<select name="kind" required defaultValue="found"><option value="found">I found something</option><option value="lost">I lost something</option></select></label><label>Category<select name="category" required defaultValue=""><option value="" disabled>Select a category</option>{categories.slice(1).map((itemCategory) => <option key={itemCategory}>{itemCategory}</option>)}</select></label><label>Tell us about it<textarea name="description" required placeholder="Color, brand, distinctive details…" rows={4} /></label><label>Where did you find it?<input name="location" required placeholder="Building, room, or landmark" /></label><label>Upload a photo (optional)<input ref={photoInputRef} name="image" type="file" accept="image/*" capture="environment" onChange={(event) => { setSelectedPhoto(event.target.files?.[0] ?? null); setReportError(""); }} /></label>{selectedPhoto && <div className="selected-photo"><span>{selectedPhoto.name}</span><button type="button" className="sign-in-link" onClick={() => { if (photoInputRef.current) photoInputRef.current.value = ""; setSelectedPhoto(null); }}>Remove photo</button></div>}{reportError && <p className="form-error" role="alert">{reportError}</p>}<button className="button button-primary form-submit" type="submit" disabled={reporting}>{reporting ? "Submitting…" : <>Submit report <Arrow /></>}</button></form></>}</div></div>}
+      {showReport && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowReport(false)}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="report-title"><button className="modal-close" onClick={() => setShowReport(false)} aria-label="Close report form">×</button>{submitted ? <div className="success-state"><div className="success-mark">✓</div><p className="eyebrow">THANK YOU</p><h2>Your report is in.</h2><p>We&apos;ll review the details and add your item to the board when it&apos;s ready.</p>{matchSuggestions.length > 0 && <div className="match-panel"><p className="eyebrow">SMART MATCH SUGGESTIONS</p><p className="match-intro">These found items share details with your lost-item report. Please verify ownership with campus staff.</p>{matchSuggestions.map((match) => <article className="match-card" key={match.item.id}><div className={`match-icon ${match.item.tone}`}>{match.item.icon}</div><div><strong>{match.item.name}</strong><span>{match.score}% match · {match.item.location}</span><small>{match.reasons.join(" · ")}</small></div></article>)}</div>}{matchSuggestions.length === 0 && <p className="match-empty">No close matches yet. We&apos;ll keep the report on the board for future review.</p>}<button className="button button-primary" onClick={() => { setSubmitted(false); setShowReport(false); setMatchSuggestions([]); }}>Back to the board <Arrow /></button></div> : <><p className="eyebrow">HELP IT FIND A HOME</p><h2 id="report-title">Report an item</h2><p className="modal-lede">Found something around campus? Give us the details and we&apos;ll take it from there.</p><form onSubmit={handleReport}><label>What did you find?<input name="title" required placeholder="Item name" /></label><label>Item type<select name="kind" required defaultValue="found"><option value="found">I found something</option><option value="lost">I lost something</option></select></label><label>Category<select name="category" required defaultValue=""><option value="" disabled>Select a category</option>{categories.slice(1).map((itemCategory) => <option key={itemCategory}>{itemCategory}</option>)}</select></label><label>Tell us about it<textarea name="description" required placeholder="Color, brand, distinctive details…" rows={4} /></label><label>Where did you find it?<input name="location" required placeholder="Building, room, or landmark" /></label><label>Upload a photo (optional)</label>
+  <div className="photo-choice-row">
+    <button type="button" className="photo-choice-button" onClick={() => cameraInputRef.current?.click()}>📷 Take a picture</button>
+    <button type="button" className="photo-choice-button" onClick={() => browseInputRef.current?.click()}>📁 Browse files</button>
+  </div>
+  <input ref={cameraInputRef} className="hidden-photo-input" type="file" accept="image/*" capture="environment" onChange={(event) => { setSelectedPhoto(event.target.files?.[0] ?? null); setReportError(""); }} />
+  <input ref={browseInputRef} className="hidden-photo-input" type="file" accept="image/*" onChange={(event) => { setSelectedPhoto(event.target.files?.[0] ?? null); setReportError(""); }} />{selectedPhoto && <div className="selected-photo"><span>{selectedPhoto.name}</span><button type="button" className="sign-in-link" onClick={() => { if (cameraInputRef.current) cameraInputRef.current.value = ""; if (browseInputRef.current) browseInputRef.current.value = ""; setSelectedPhoto(null); }}>Remove photo</button></div>}{reportError && <p className="form-error" role="alert">{reportError}</p>}<button className="button button-primary form-submit" type="submit" disabled={reporting}>{reporting ? "Submitting…" : <>Submit report <Arrow /></>}</button></form></>}</div></div>}
     </main>
   );
 }

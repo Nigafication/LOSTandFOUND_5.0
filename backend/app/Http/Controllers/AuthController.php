@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
@@ -51,7 +52,20 @@ class AuthController extends Controller
 
     public function profile(Request $request): JsonResponse
     {
-        return response()->json(['user' => $request->user()]);
+        $user = $request->user();
+        $disk = config('filesystems.default');
+
+        return response()->json([
+            'user' => [
+                'id' => $user->id,
+                'name' => $user->name,
+                'bio' => $user->bio,
+                'avatar' => $user->avatar_path
+                    ? Storage::disk($disk)->url($user->avatar_path)
+                    : null,
+                'joined_at' => $user->created_at,
+            ],
+        ]);
     }
 
     public function user(Request $request): JsonResponse
