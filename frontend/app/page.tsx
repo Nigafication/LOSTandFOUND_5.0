@@ -50,6 +50,7 @@ type ItemComment = {
     bio: string | null;
     avatar: string | null;
   };
+  replies?: ItemComment[];
 };
 
 type MatchSuggestion = {
@@ -99,6 +100,9 @@ export default function Home() {
   const [comments, setComments] = useState<ItemComment[]>([]);
   const [commentsLocked, setCommentsLocked] = useState(false);
   const [commentText, setCommentText] = useState("");
+  const [replyTargetId, setReplyTargetId] = useState<number | null>(null);
+  const [replyText, setReplyText] = useState("");
+  const [replySubmitting, setReplySubmitting] = useState(false);
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentSubmitting, setCommentSubmitting] = useState(false);
   const [commentError, setCommentError] = useState("");
@@ -146,6 +150,8 @@ export default function Home() {
       setComments([]);
       setCommentsLocked(false);
       setCommentText("");
+      setReplyTargetId(null);
+      setReplyText("");
       setCommentError("");
       return;
     }
@@ -221,6 +227,56 @@ export default function Home() {
       setCommentError(error instanceof Error ? error.message : "Unable to post your comment.");
     } finally {
       setCommentSubmitting(false);
+    }
+  };
+
+  const submitReply = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (!selectedItem || replyTargetId === null || !replyText.trim() || replySubmitting || commentsLocked) return;
+
+    if (!user) {
+      setShowLogin(true);
+      return;
+    }
+
+    setReplySubmitting(true);
+    setCommentError("");
+
+    try {
+      const response = await sanctumFetch(`/api/items/${selectedItem.id}/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          body: replyText.trim(),
+          parent_comment_id: replyTargetId,
+        }),
+      });
+
+      const payload = await response.json().catch(() => ({}));
+
+      if (response.status === 409) {
+        setCommentsLocked(true);
+        throw new Error(payload.message || "Comments are locked for this item.");
+      }
+
+      if (!response.ok) {
+        const errors = payload.errors ? Object.values(payload.errors).flat().join(" ") : "";
+        throw new Error(errors || payload.message || "Unable to post your reply.");
+      }
+
+      setComments((current) => current.map((comment) =>
+        comment.id === replyTargetId
+          ? { ...comment, replies: [...(comment.replies ?? []), payload.comment] }
+          : comment
+      ));
+
+      setReplyText("");
+      setReplyTargetId(null);
+    } catch (error) {
+      setCommentError(error instanceof Error ? error.message : "Unable to post your reply.");
+    } finally {
+      setReplySubmitting(false);
     }
   };
 
@@ -521,7 +577,7 @@ export default function Home() {
 
       {selectedItem && <div className="modal-backdrop item-detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedItem(null); }}><div className="modal item-detail-modal" role="dialog" aria-modal="true" aria-labelledby="item-detail-title"><button className="modal-close" onClick={() => setSelectedItem(null)} aria-label="Close item details">×</button><p className="eyebrow">ITEM DETAILS</p><div className={`item-detail-visual ${selectedItem.tone}`}>{selectedItem.image ? <button type="button" className="zoom-image-trigger" onClick={() => { setZoomedImage(selectedItem.image!); setImageZoom(1); }} aria-label="Zoom in on item photo"><img src={selectedItem.image} alt={selectedItem.name} /><span>⌕ Click to enlarge</span></button> : <span>{selectedItem.icon}</span>}</div><div className="item-detail-info"><div className="item-detail-tags"><span>{selectedItem.category}</span><span>{selectedItem.status}</span></div><h2 id="item-detail-title">{selectedItem.name}</h2><p className="item-detail-description">{selectedItem.description}</p><div className="item-detail-meta"><div><small>LOCATION</small><strong>⌖ {selectedItem.location}</strong></div><div><small>DATE REPORTED</small><strong>{selectedItem.date}</strong></div><div><small>LISTED</small><strong>{selectedItem.age}</strong></div></div><section className="comment-section">
     <div className="comment-heading">
-      <div><p className="eyebrow">COMMUNITY DISCUSSION</p><h3>Comments <span>{comments.length}</span></h3></div>
+      <div><p className="eyebrow">COMMUNITY DISCUSSION</p><h3>Comments <span>{comments.reduce((total, comment) => total + 1 + (comment.replies?.length ?? 0), 0)}</span></h3></div>
       {commentsLocked && <span className="comment-lock-label">🔒 Locked</span>}
     </div>
     {commentsLoading ? <p className="comment-muted">Loading comments...</p> : comments.length === 0 ? <p className="comment-muted">No comments yet. Be the first to leave a helpful message.</p> : <div className="comment-list">{comments.map((comment) => <article className="comment-card" key={comment.id}>
@@ -530,6 +586,39 @@ export default function Home() {
         <span><strong>{comment.user.name}</strong><small>{new Date(comment.created_at).toLocaleString()}</small></span>
       </button>
       <p>{comment.body}</p>
+      {!commentsLocked && <button
+        type="button"
+        className="comment-reply-button"
+        onClick={() => {
+          setReplyTargetId(replyTargetId === comment.id ? null : comment.id);
+          setReplyText("");
+          setCommentError("");
+        }}
+      >
+        {replyTargetId === comment.id ? "Cancel reply" : "Reply"}
+      </button>}
+      {replyTargetId === comment.id && !commentsLocked && <form className="comment-reply-form" onSubmit={submitReply}>
+        <textarea
+          value={replyText}
+          onChange={(event) => setReplyText(event.target.value)}
+          maxLength={2000}
+          rows={2}
+          placeholder="Write your reply..."
+        />
+        {commentError && <p className="form-error">{commentError}</p>}
+        <button className="button button-primary" type="submit" disabled={replySubmitting || !replyText.trim()}>
+          {replySubmitting ? "Replying..." : "Post reply"}
+        </button>
+      </form>}
+      {(comment.replies ?? []).length > 0 && <div className="comment-replies">
+        {comment.replies!.map((reply) => <article className="comment-reply-card" key={reply.id}>
+          <button type="button" className="comment-author" onClick={() => void openPublicProfile(reply.user.id)}>
+            {reply.user.avatar ? <img src={reply.user.avatar} alt="" /> : <span className="profile-initial">{reply.user.name.charAt(0).toUpperCase()}</span>}
+            <span><strong>{reply.user.name}</strong><small>{new Date(reply.created_at).toLocaleString()}</small></span>
+          </button>
+          <p>{reply.body}</p>
+        </article>)}
+      </div>}
     </article>)}</div>}
     {commentsLocked ? <p className="comment-locked-message">Comments are closed because this item has been resolved.</p> : <form className="comment-form" onSubmit={submitComment}>
       <textarea value={commentText} onChange={(event) => setCommentText(event.target.value)} maxLength={2000} rows={3} placeholder={user ? "Write a helpful comment..." : "Sign in to leave a comment"} />
