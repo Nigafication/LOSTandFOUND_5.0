@@ -25,6 +25,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/items', [LostFoundItemController::class, 'store']);
     Route::post('/items/matches', [LostFoundItemController::class, 'matches']);
     Route::post('/items/{item}/comments', [ItemCommentController::class, 'store']);
+    Route::delete('/items/{item}', [LostFoundItemController::class, 'destroy']);
 
     Route::get('/saved-items', [LostFoundItemController::class, 'saved']);
     Route::post('/items/{item}/save', [LostFoundItemController::class, 'save']);

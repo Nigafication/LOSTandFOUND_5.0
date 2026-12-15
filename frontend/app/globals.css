@@ -1898,3 +1898,72 @@ textarea:focus-visible {
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+
+
+/* Messenger-style comment and reply send controls */
+.comment-form,
+.comment-reply-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  border: 1px solid #ddd8ce;
+  border-radius: 22px;
+  background: #fff;
+}
+
+.comment-form textarea,
+.comment-reply-form textarea {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  max-height: 120px;
+  padding: 10px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  resize: none;
+  font: inherit;
+}
+
+.comment-form .form-error,
+.comment-reply-form .form-error {
+  flex-basis: 100%;
+  width: 100%;
+}
+
+.comment-send-button {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: #292821;
+  color: #fff;
+  font-size: 18px;
+  cursor: pointer;
+  transition: opacity .2s ease, transform .2s ease;
+}
+
+.comment-send-button:hover:not(:disabled) {
+  transform: scale(1.05);
+}
+
+.comment-send-button:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+
+.item-delete-button {
+  margin-top: 16px;
+  background: #a83b36;
+  color: #fff;
+}
+
+.item-delete-button:hover {
+  background: #8f302c;
+}

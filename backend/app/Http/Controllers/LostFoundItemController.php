@@ -41,10 +41,9 @@ class LostFoundItemController extends Controller
                 'age' => optional($item->occurred_at)->diffForHumans(),
                 'kind' => $item->kind,
                 'status' => match ([$item->kind, $item->status]) {
-                    ['lost', 'open'] => 'Lost',
+                    ['lost', 'open'], ['found', 'open'] => 'Pending',
                     ['lost', 'claimed'] => 'Founded',
                     ['found', 'closed'] => 'Returned',
-                    ['found', 'open'] => $item->occurred_at?->isAfter(now()->subDay()) ? 'Recently found' : 'Found',
                     default => ucfirst($item->status),
                 },
                 'description' => $item->description,
@@ -53,6 +52,7 @@ class LostFoundItemController extends Controller
                 'image' => $item->image_path ? Storage::disk(config('filesystems.default'))->url($item->image_path) : null,
                 'saved' => in_array($item->id, $savedIds, true),
                 'can_update_status' => $user && $item->reported_by === $user->id && $item->status === 'open',
+                'can_delete' => $user && $item->reported_by === $user->id,
             ]),
             'meta' => ['current_page' => $items->currentPage(), 'last_page' => $items->lastPage(), 'total' => $items->total()],
         ]);
@@ -204,6 +204,26 @@ class LostFoundItemController extends Controller
                 "status" => $lockedItem->kind === "lost" ? "Founded" : "Returned",
             ]);
         });
+    }
+
+    public function destroy(Request $request, LostFoundItem $item): JsonResponse
+    {
+        if ($item->reported_by !== $request->user()->id) {
+            return response()->json([
+                'message' => 'You are not authorized to delete this item.',
+            ], 403);
+        }
+
+        $imagePath = $item->image_path;
+        $disk = config('filesystems.default');
+
+        $item->delete();
+
+        if ($imagePath) {
+            Storage::disk($disk)->delete($imagePath);
+        }
+
+        return response()->json(['message' => 'Item deleted successfully.']);
     }
 
     public function save(Request $request, LostFoundItem $item): JsonResponse

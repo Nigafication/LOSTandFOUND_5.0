@@ -23,9 +23,10 @@ type Item = {
   date: string;
   age: string;
   kind?: "found" | "lost";
-  status: "Found" | "Recently found" | "Lost" | "Founded" | "Returned";
+  status: "Pending" | "Founded" | "Returned";
   image?: string | null;
   can_update_status?: boolean;
+  can_delete?: boolean;
   description: string;
   tone: string;
   icon: string;
@@ -60,12 +61,12 @@ type MatchSuggestion = {
 };
 
 const fallbackItems: Item[] = [
-  { id: 1, name: "Silver MacBook charger", category: "Electronics", location: "Powell Library · 2nd floor", date: "Today, 9:42 AM", age: "12 min ago", status: "Recently found", description: "USB-C power adapter with a small blue sticker on the side.", tone: "blue", icon: "⌁" },
-  { id: 2, name: "Black canvas tote bag", category: "Bags", location: "Kerckhoff Coffee House", date: "Today, 8:10 AM", age: "2 hrs ago", status: "Found", description: "Has a yellow paperback, a water bottle, and a set of keys inside.", tone: "gold", icon: "▱" },
-  { id: 3, name: "Gold hoop earring", category: "Jewelry", location: "Royce Hall · North steps", date: "Yesterday, 4:26 PM", age: "18 hrs ago", status: "Found", description: "Single small hoop with a tiny textured detail around the edge.", tone: "rose", icon: "◌" },
-  { id: 4, name: "Blue Hydro Flask", category: "Drinkware", location: "John Wooden Center", date: "Yesterday, 1:03 PM", age: "1 day ago", status: "Found", description: "24 oz bottle with a white mountain decal and a few scuffs.", tone: "mint", icon: "◒" },
-  { id: 5, name: "Student ID card", category: "Cards & IDs", location: "Sunset Village", date: "Mon, 11:18 AM", age: "2 days ago", status: "Found", description: "Name is visible. The card is being held securely at the front desk.", tone: "ink", icon: "▣" },
-  { id: 6, name: "Green knit scarf", category: "Clothing", location: "Bunche Hall · Room 315", date: "Sun, 3:51 PM", age: "3 days ago", status: "Found", description: "Forest green scarf with a soft ribbed texture and fringe ends.", tone: "green", icon: "≋" },
+  { id: 1, name: "Silver MacBook charger", category: "Electronics", location: "Powell Library · 2nd floor", date: "Today, 9:42 AM", age: "12 min ago", status: "Pending", description: "USB-C power adapter with a small blue sticker on the side.", tone: "blue", icon: "⌁" },
+  { id: 2, name: "Black canvas tote bag", category: "Bags", location: "Kerckhoff Coffee House", date: "Today, 8:10 AM", age: "2 hrs ago", status: "Pending", description: "Has a yellow paperback, a water bottle, and a set of keys inside.", tone: "gold", icon: "▱" },
+  { id: 3, name: "Gold hoop earring", category: "Jewelry", location: "Royce Hall · North steps", date: "Yesterday, 4:26 PM", age: "18 hrs ago", status: "Pending", description: "Single small hoop with a tiny textured detail around the edge.", tone: "rose", icon: "◌" },
+  { id: 4, name: "Blue Hydro Flask", category: "Drinkware", location: "John Wooden Center", date: "Yesterday, 1:03 PM", age: "1 day ago", status: "Pending", description: "24 oz bottle with a white mountain decal and a few scuffs.", tone: "mint", icon: "◒" },
+  { id: 5, name: "Student ID card", category: "Cards & IDs", location: "Sunset Village", date: "Mon, 11:18 AM", age: "2 days ago", status: "Pending", description: "Name is visible. The card is being held securely at the front desk.", tone: "ink", icon: "▣" },
+  { id: 6, name: "Green knit scarf", category: "Clothing", location: "Bunche Hall · Room 315", date: "Sun, 3:51 PM", age: "3 days ago", status: "Pending", description: "Forest green scarf with a soft ribbed texture and fringe ends.", tone: "green", icon: "≋" },
 ];
 
 const categories = ["All items", "Electronics", "Bags", "Cards & IDs", "Clothing", "Drinkware", "Jewelry", "Others"];
@@ -123,7 +124,7 @@ export default function Home() {
     const loadSessionAndItems = async () => {
       try {
         const [itemsResponse, userResponse] = await Promise.all([
-          fetch(`${API_URL}/api/items`),
+          sanctumFetch("/api/items"),
           sanctumFetch("/api/user"),
         ]);
         if (itemsResponse.ok) {
@@ -350,11 +351,44 @@ export default function Home() {
           ? { ...entry, status: result.status, can_update_status: false }
           : entry
       ));
+      setSelectedItem((current) => current?.id === item.id
+        ? { ...current, status: result.status, can_update_status: false }
+        : current);
+      if (selectedItem?.id === item.id) {
+        setCommentsLocked(true);
+        setReplyTargetId(null);
+        setReplyText("");
+        setCommentText("");
+      }
     } catch {
       checkbox.checked = false;
       window.alert("Unable to update this item. Please try again.");
     }
   };
+  const deleteItem = async (item: Item) => {
+    if (!item.can_delete) return;
+    if (!window.confirm(`Delete "${item.name}"? This cannot be undone.`)) return;
+
+    try {
+      const response = await sanctumFetch(`/api/items/${item.id}`, {
+        method: "DELETE",
+      });
+      const payload = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(payload.message || "Unable to delete this item.");
+      }
+
+      setItems((current) => current.filter((entry) => entry.id !== item.id));
+      setSaved((current) => current.filter((id) => id !== item.id));
+      setSelectedItem(null);
+      setComments([]);
+      setCommentsLocked(false);
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : "Unable to delete this item.");
+    }
+  };
+
   const handleReport = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (reporting) return;
@@ -397,9 +431,10 @@ export default function Home() {
         date: payload.item.created_at ? new Date(payload.item.created_at).toLocaleDateString() : "Just now",
         age: "Just now",
         kind: kind as "found" | "lost",
-        status: kind === "lost" ? "Lost" : "Recently found",
+        status: "Pending",
         image: payload.item.image ?? null,
         can_update_status: true,
+        can_delete: true,
         description: payload.item.description,
         tone: payload.item.tone ?? "blue",
         icon: payload.item.icon ?? "◌",
@@ -460,6 +495,14 @@ export default function Home() {
         bio: data.user.bio ?? null,
         avatar: data.user.avatar ?? null,
       } : null);
+      const itemsResponse = await sanctumFetch("/api/items");
+      if (itemsResponse.ok) {
+        const itemsPayload = await itemsResponse.json();
+        if (Array.isArray(itemsPayload.data)) {
+          setItems(itemsPayload.data);
+          setSaved(itemsPayload.data.filter((item: Item) => item.saved).map((item: Item) => item.id));
+        }
+      }
       setShowLogin(false);
     } catch {
       setLoginError("We couldn't sign you in. Check your email and password, then try again.");
@@ -514,6 +557,14 @@ export default function Home() {
         bio: data.user.bio ?? null,
         avatar: data.user.avatar ?? null,
       } : null);
+      const itemsResponse = await sanctumFetch("/api/items");
+      if (itemsResponse.ok) {
+        const itemsPayload = await itemsResponse.json();
+        if (Array.isArray(itemsPayload.data)) {
+          setItems(itemsPayload.data);
+          setSaved(itemsPayload.data.filter((item: Item) => item.saved).map((item: Item) => item.id));
+        }
+      }
       setShowSignup(false);
     } catch (error) {
       setSignupError(error instanceof Error ? error.message : "We couldn't create your account. Please try again.");
@@ -541,6 +592,15 @@ export default function Home() {
       setShowEditProfile(false);
       setShowLogin(false);
       setShowSignup(false);
+
+      const itemsResponse = await sanctumFetch("/api/items");
+      if (itemsResponse.ok) {
+        const itemsPayload = await itemsResponse.json();
+        if (Array.isArray(itemsPayload.data)) {
+          setItems(itemsPayload.data);
+          setSaved(itemsPayload.data.filter((item: Item) => item.saved).map((item: Item) => item.id));
+        }
+      }
     } catch {
       setLogoutError("We couldn't sign you out. Please try again.");
     }
@@ -606,8 +666,8 @@ export default function Home() {
           placeholder="Write your reply..."
         />
         {commentError && <p className="form-error">{commentError}</p>}
-        <button className="button button-primary" type="submit" disabled={replySubmitting || !replyText.trim()}>
-          {replySubmitting ? "Replying..." : "Post reply"}
+        <button className="comment-send-button" type="submit" aria-label="Send reply" title="Send reply" disabled={replySubmitting || !replyText.trim()}>
+          {replySubmitting ? "…" : "➤"}
         </button>
       </form>}
       {(comment.replies ?? []).length > 0 && <div className="comment-replies">
@@ -623,9 +683,10 @@ export default function Home() {
     {commentsLocked ? <p className="comment-locked-message">Comments are closed because this item has been resolved.</p> : <form className="comment-form" onSubmit={submitComment}>
       <textarea value={commentText} onChange={(event) => setCommentText(event.target.value)} maxLength={2000} rows={3} placeholder={user ? "Write a helpful comment..." : "Sign in to leave a comment"} />
       {commentError && <p className="form-error">{commentError}</p>}
-      <button className="button button-primary" type="submit" disabled={commentSubmitting || !commentText.trim()}>{commentSubmitting ? "Posting..." : "Post comment"}</button>
+      <button className="comment-send-button" type="submit" aria-label="Send comment" title="Send comment" disabled={commentSubmitting || !commentText.trim()}>{commentSubmitting ? "…" : "➤"}</button>
     </form>}
   </section>
+  {selectedItem.can_delete && <button className="button item-delete-button" onClick={() => void deleteItem(selectedItem)}>Delete my item</button>}
   <button className="button button-primary item-detail-close" onClick={() => setSelectedItem(null)}>Close details</button></div></div></div>}
 
       {showProfile && selectedProfile && <div className="modal-backdrop profile-backdrop" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && setShowProfile(false)}>
