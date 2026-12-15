@@ -247,4 +247,28 @@ class CommentAndStatusTest extends TestCase
         $this->assertDatabaseMissing('item_comments', ['id' => $comment->id]);
     }
 
+
+    public function test_item_owner_sees_the_unresolved_status(): void
+    {
+        $owner = $this->makeUser('Owner');
+        $item = $this->makeItem($owner, 'found');
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson('/api/items')
+            ->assertOk()
+            ->assertJsonPath('data.0.status', 'Found');
+    }
+
+    public function test_other_accounts_see_pending_for_unresolved_items(): void
+    {
+        $owner = $this->makeUser('Owner');
+        $visitor = $this->makeUser('Visitor');
+        $item = $this->makeItem($owner, 'found');
+
+        $this->actingAs($visitor, 'sanctum')
+            ->getJson('/api/items')
+            ->assertOk()
+            ->assertJsonPath('data.0.status', 'Pending');
+    }
+
 }

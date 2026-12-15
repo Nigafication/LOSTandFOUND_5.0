@@ -28,7 +28,7 @@ class LostFoundItemController extends Controller
         }
 
         $items = $query->paginate($request->integer('per_page', 12));
-        $user = $request->user();
+        $user = auth('sanctum')->user();
         $savedIds = $user ? $user->savedItems()->pluck('lost_found_items.id')->all() : [];
 
         return response()->json([
@@ -41,7 +41,8 @@ class LostFoundItemController extends Controller
                 'age' => optional($item->occurred_at)->diffForHumans(),
                 'kind' => $item->kind,
                 'status' => match ([$item->kind, $item->status]) {
-                    ['lost', 'open'], ['found', 'open'] => 'Pending',
+                    ['lost', 'open'] => $user && $item->reported_by === $user->id ? 'Lost' : 'Pending',
+                    ['found', 'open'] => $user && $item->reported_by === $user->id ? 'Found' : 'Pending',
                     ['lost', 'claimed'] => 'Founded',
                     ['found', 'closed'] => 'Returned',
                     default => ucfirst($item->status),
